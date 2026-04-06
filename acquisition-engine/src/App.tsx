@@ -758,7 +758,7 @@ PITCH:
   const displayedPitch = aiPitch || selectedLead?.pitch || '';
 
   return (
-    <div style={{ display: 'flex', minHeight: '100vh', background: '#0f172a', color: '#e2e8f0', fontFamily: 'Georgia, serif' }}>
+    <div style={{ display: 'flex', minHeight: '100vh', background: '#0a0f1e', color: '#e2e8f0', fontFamily: "'Inter', system-ui, -apple-system, sans-serif" }}>
       {toast ? (
         <div style={{
           position: 'fixed',
@@ -776,51 +776,55 @@ PITCH:
         </div>
       ) : null}
 
-      <aside style={{ width: 248, background: '#0a1628', borderRight: '1px solid #1e3a5f', display: 'flex', flexDirection: 'column' }}>
-        <div style={{ padding: '24px 20px 18px', borderBottom: '1px solid #1e3a5f' }}>
-          <div style={{ fontSize: 10, letterSpacing: 3, color: '#3b82f6', textTransform: 'uppercase', marginBottom: 4 }}>Clarity Capital</div>
-          <div style={{ fontSize: 15, fontWeight: 'bold', color: '#f1f5f9' }}>Acquisition Engine</div>
-          <div style={{ marginTop: 14, display: 'grid', gap: 10 }}>
-            <div style={{ background: '#101d32', border: '1px solid #1e3a5f', borderRadius: 10, padding: 12 }}>
-              <div style={{ fontSize: 10, letterSpacing: 1.5, color: '#64748b', textTransform: 'uppercase' }}>Today</div>
-              <div style={{ fontSize: 22, fontWeight: 'bold', color: '#f8fafc', marginTop: 6 }}>{dashboardStats.ready}</div>
-              <div style={{ fontSize: 12, color: '#94a3b8' }}>ready leads</div>
-            </div>
+      <aside style={{ width: 240, background: '#060d1a', borderRight: '1px solid #1a2744', display: 'flex', flexDirection: 'column' }}>
+        <div style={{ padding: '28px 20px 20px', borderBottom: '1px solid #1a2744' }}>
+          <div style={{ fontSize: 9, letterSpacing: 4, color: '#3b82f6', textTransform: 'uppercase', marginBottom: 6, fontWeight: 600 }}>Clarity Capital</div>
+          <div style={{ fontSize: 17, fontWeight: 700, color: '#f8fafc', letterSpacing: '-0.3px' }}>Acquisition Engine</div>
+          <div style={{ marginTop: 16, background: 'linear-gradient(135deg, #1e3a5f 0%, #0f2340 100%)', border: '1px solid #2a4a7f', borderRadius: 12, padding: '14px 16px' }}>
+            <div style={{ fontSize: 9, letterSpacing: 2, color: '#4a7fc1', textTransform: 'uppercase', fontWeight: 600 }}>Ready Today</div>
+            <div style={{ fontSize: 32, fontWeight: 700, color: '#f8fafc', marginTop: 4, letterSpacing: '-1px' }}>{dashboardStats.ready}</div>
+            <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>leads in queue</div>
           </div>
         </div>
-        <nav style={{ padding: '12px 0', flex: 1 }}>
+        <nav style={{ padding: '10px 10px', flex: 1 }}>
           {[
-            ['leads', 'Lead Finder'],
-            ['pipeline', 'Pipeline'],
-            ['prep', 'AI Prep Station'],
-            ['settings', 'Settings'],
-          ].map(([id, label]) => (
+            ['leads', '🔍', 'Lead Finder'],
+            ['pipeline', '📊', 'Pipeline'],
+            ['prep', '⚡', 'AI Prep Station'],
+            ['settings', '⚙️', 'Settings'],
+          ].map(([id, icon, label]) => (
             <button
               key={id}
               onClick={() => setTab(id as TabId)}
               style={{
                 display: 'flex',
+                alignItems: 'center',
+                gap: 10,
                 width: '100%',
-                padding: '12px 20px',
-                background: tab === id ? '#1e3a5f' : 'transparent',
+                padding: '11px 14px',
+                background: tab === id ? '#1a2f50' : 'transparent',
                 border: 'none',
-                borderLeft: tab === id ? '3px solid #3b82f6' : '3px solid transparent',
-                color: tab === id ? '#60a5fa' : '#94a3b8',
+                borderRadius: 10,
+                color: tab === id ? '#93c5fd' : '#64748b',
                 cursor: 'pointer',
                 textAlign: 'left',
-                fontSize: 14,
+                fontSize: 13.5,
+                fontWeight: tab === id ? 600 : 400,
+                marginBottom: 2,
+                transition: 'all 0.15s',
               }}
             >
+              <span style={{ fontSize: 15 }}>{icon}</span>
               {label}
             </button>
           ))}
         </nav>
-        <div style={{ padding: '12px 20px', borderTop: '1px solid #1e3a5f', fontSize: 11, color: '#475569' }}>
-          {leads.length} leads saved · {savedSearches.length} saved searches
+        <div style={{ padding: '14px 20px', borderTop: '1px solid #1a2744', fontSize: 11, color: '#334155' }}>
+          {leads.length} leads · {savedSearches.length} searches
         </div>
       </aside>
 
-      <main style={{ flex: 1, padding: 32, overflow: 'auto' }}>
+      <main style={{ flex: 1, padding: 32, overflow: 'auto', background: '#0a0f1e' }}>
         {tab === 'leads' ? (
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 24, flexWrap: 'wrap' }}>
@@ -831,22 +835,22 @@ PITCH:
                   {backendReady ? 'Backend connected' : 'Running in local-only fallback mode'}
                 </div>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(120px, 1fr))', gap: 10, minWidth: 340 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(100px, 1fr))', gap: 10, minWidth: 420 }}>
                 {[
                   { label: 'Ready', value: dashboardStats.ready, color: '#10b981' },
                   { label: 'Researching', value: dashboardStats.researching, color: '#94a3b8' },
                   { label: 'Contacted', value: dashboardStats.contacted, color: '#8b5cf6' },
                   { label: 'CRM Synced', value: dashboardStats.synced, color: '#0ea5e9' },
                 ].map((card) => (
-                  <div key={card.label} style={{ background: '#1e293b', border: '1px solid #1e3a5f', borderRadius: 10, padding: 14 }}>
-                    <div style={{ fontSize: 10, letterSpacing: 1.5, color: '#64748b', textTransform: 'uppercase' }}>{card.label}</div>
-                    <div style={{ marginTop: 6, color: card.color, fontSize: 22, fontWeight: 'bold' }}>{card.value}</div>
+                  <div key={card.label} style={{ background: '#0d1526', border: '1px solid #1a2f50', borderRadius: 12, padding: '14px 16px' }}>
+                    <div style={{ fontSize: 9, letterSpacing: 2, color: '#4a6fa5', textTransform: 'uppercase', fontWeight: 600 }}>{card.label}</div>
+                    <div style={{ marginTop: 8, color: card.color, fontSize: 26, fontWeight: 700, letterSpacing: '-0.5px' }}>{card.value}</div>
                   </div>
                 ))}
               </div>
             </div>
 
-            <div style={{ marginTop: 24, background: '#1e293b', border: '1px solid #1e3a5f', borderRadius: 12, padding: 20 }}>
+            <div style={{ marginTop: 24, background: '#0d1526', border: '1px solid #1a2f50', borderRadius: 12, padding: 20 }}>
               <div style={{ display: 'grid', gridTemplateColumns: '2fr 1.4fr 1.4fr 0.8fr auto auto', gap: 10 }}>
                 <input value={industry} onChange={(e) => setIndustry(e.target.value)} placeholder="Industry" style={inputStyle} />
                 <input value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Location" style={inputStyle} />
@@ -865,14 +869,14 @@ PITCH:
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '320px minmax(0, 1fr)', gap: 20, marginTop: 24 }}>
-              <section style={{ background: '#1e293b', border: '1px solid #1e3a5f', borderRadius: 12, padding: 18 }}>
+              <section style={{ background: '#0d1526', border: '1px solid #1a2f50', borderRadius: 12, padding: 18 }}>
                 <div style={{ fontSize: 12, letterSpacing: 1.5, color: '#64748b', textTransform: 'uppercase', marginBottom: 12 }}>Saved Searches</div>
                 {savedSearches.length === 0 ? (
                   <div style={{ color: '#475569', fontSize: 13 }}>No saved searches yet.</div>
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                     {savedSearches.map((item) => (
-                      <div key={item.id} style={{ border: '1px solid #22395d', borderRadius: 10, padding: 12, background: '#101826' }}>
+                      <div key={item.id} style={{ border: '1px solid #1a2f50', borderRadius: 10, padding: 12, background: '#070e1c' }}>
                         <div style={{ color: '#f8fafc', fontSize: 14, fontWeight: 'bold' }}>{item.label}</div>
                         <div style={{ color: '#94a3b8', fontSize: 12, marginTop: 4 }}>{item.industry} · {item.location}</div>
                         <div style={{ color: '#475569', fontSize: 11, marginTop: 4 }}>
@@ -890,7 +894,7 @@ PITCH:
 
               <section>
                 {backendReady ? (
-                  <div style={{ background: '#1e293b', border: '1px solid #1e3a5f', borderRadius: 12, padding: 16, marginBottom: 14 }}>
+                  <div style={{ background: '#0d1526', border: '1px solid #1a2f50', borderRadius: 12, padding: 16, marginBottom: 14 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
                       <div>
                         <div style={{ fontSize: 12, letterSpacing: 1.5, color: '#64748b', textTransform: 'uppercase' }}>Search Runs</div>
@@ -902,7 +906,7 @@ PITCH:
                     ) : (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 12 }}>
                         {searchRuns.slice(0, 4).map((run) => (
-                          <div key={run.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', padding: '10px 12px', borderRadius: 10, border: '1px solid #22395d', background: '#101826' }}>
+                          <div key={run.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', padding: '10px 12px', borderRadius: 10, border: '1px solid #1a2f50', background: '#070e1c' }}>
                             <div>
                               <div style={{ color: '#f8fafc', fontSize: 13 }}>
                                 {String(run.rawQuery?.industry || 'Search')} in {String(run.rawQuery?.location || 'unknown location')}
@@ -947,7 +951,7 @@ PITCH:
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                     {filteredLeads.map((lead) => (
-                      <div key={lead.id} style={{ background: '#1e293b', border: '1px solid #1e3a5f', borderRadius: 12, padding: 16 }}>
+                      <div key={lead.id} style={{ background: '#0d1526', border: '1px solid #1a2f50', borderRadius: 12, padding: 16 }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
                           <div>
                             <div style={{ fontWeight: 'bold', color: '#f1f5f9', fontSize: 15 }}>{lead.ownerName}</div>
@@ -1085,7 +1089,7 @@ PITCH:
               </div>
             ) : (
               <div style={{ marginTop: 24, display: 'grid', gridTemplateColumns: '1.15fr 0.85fr', gap: 20 }}>
-                <div style={{ background: '#1e293b', border: '1px solid #1e3a5f', borderRadius: 12, padding: 20 }}>
+                <div style={{ background: '#0d1526', border: '1px solid #1a2f50', borderRadius: 12, padding: 20 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
                     <div>
                       <div style={{ fontSize: 22, fontWeight: 'bold', color: '#f8fafc' }}>{selectedLead.ownerName}</div>
@@ -1166,7 +1170,7 @@ PITCH:
                 </div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-                  <div style={{ background: '#1e293b', border: '1px solid #1e3a5f', borderRadius: 12, padding: 20 }}>
+                  <div style={{ background: '#0d1526', border: '1px solid #1a2f50', borderRadius: 12, padding: 20 }}>
                     <div style={labelStyle}>Default outreach email</div>
                     <div style={{ marginTop: 10, fontSize: 12, color: '#94a3b8' }}>Subject</div>
                     <div style={{ color: '#f8fafc', marginTop: 4 }}>{defaultEmail?.subject}</div>
@@ -1177,7 +1181,7 @@ PITCH:
                     </div>
                   </div>
 
-                  <div style={{ background: '#1e293b', border: '1px solid #1e3a5f', borderRadius: 12, padding: 20 }}>
+                  <div style={{ background: '#0d1526', border: '1px solid #1a2f50', borderRadius: 12, padding: 20 }}>
                     <div style={labelStyle}>AI assets</div>
                     {!displayedScript ? (
                       <div style={{ marginTop: 12, color: '#475569', fontSize: 13 }}>Generate the call script and pitch when you want something more tailored than the default prep package.</div>
@@ -1195,7 +1199,7 @@ PITCH:
                     )}
                   </div>
 
-                  <div style={{ background: '#1e293b', border: '1px solid #1e3a5f', borderRadius: 12, padding: 20 }}>
+                  <div style={{ background: '#0d1526', border: '1px solid #1a2f50', borderRadius: 12, padding: 20 }}>
                     <div style={labelStyle}>Lead activity</div>
                     <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
                       {selectedLead.activityLog.length === 0 ? (
@@ -1223,7 +1227,7 @@ PITCH:
             <div style={{ background: '#1e293b', border: '1px solid #7f1d1d', borderRadius: 12, padding: 18, color: '#fecaca', fontSize: 13, lineHeight: 1.7 }}>
               Real automation still requires the backend. The browser API key path should now be treated as fallback-only while you finish moving search, prep, and sync server-side.
             </div>
-            <div style={{ marginTop: 20, background: '#1e293b', border: '1px solid #1e3a5f', borderRadius: 12, padding: 20 }}>
+            <div style={{ marginTop: 20, background: '#0d1526', border: '1px solid #1a2f50', borderRadius: 12, padding: 20 }}>
               <div style={labelStyle}>Backend health</div>
               <div style={{ marginTop: 10, display: 'grid', gridTemplateColumns: 'repeat(4, minmax(120px, 1fr))', gap: 10 }}>
                 {[
@@ -1255,7 +1259,7 @@ PITCH:
               </div>
             </div>
 
-            <div style={{ marginTop: 20, background: '#1e293b', border: '1px solid #1e3a5f', borderRadius: 12, padding: 20 }}>
+            <div style={{ marginTop: 20, background: '#0d1526', border: '1px solid #1a2f50', borderRadius: 12, padding: 20 }}>
               <div style={labelStyle}>Anthropic API key</div>
               <input
                 value={apiKey}
@@ -1276,62 +1280,70 @@ PITCH:
 
 const inputStyle: React.CSSProperties = {
   padding: '10px 14px',
-  background: '#0f172a',
-  border: '1px solid #334155',
-  borderRadius: 8,
+  background: '#0d1526',
+  border: '1px solid #1e3a5f',
+  borderRadius: 10,
   color: '#e2e8f0',
   fontSize: 14,
   boxSizing: 'border-box',
+  outline: 'none',
+  fontFamily: "'Inter', system-ui, sans-serif",
 };
 
 const primaryButton: React.CSSProperties = {
-  padding: '10px 16px',
-  background: '#1d4ed8',
+  padding: '10px 18px',
+  background: 'linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)',
   border: 'none',
-  borderRadius: 8,
+  borderRadius: 10,
   color: 'white',
   cursor: 'pointer',
   fontSize: 13,
-  fontWeight: 'bold',
+  fontWeight: 600,
+  letterSpacing: '0.2px',
+  fontFamily: "'Inter', system-ui, sans-serif",
 };
 
 const secondaryButton: React.CSSProperties = {
   padding: '10px 16px',
-  background: '#0f172a',
-  border: '1px solid #334155',
-  borderRadius: 8,
-  color: '#cbd5e1',
+  background: '#0d1526',
+  border: '1px solid #1e3a5f',
+  borderRadius: 10,
+  color: '#94a3b8',
   cursor: 'pointer',
   fontSize: 13,
+  fontFamily: "'Inter', system-ui, sans-serif",
 };
 
 const chipButton: React.CSSProperties = {
-  padding: '7px 12px',
-  background: '#0f172a',
-  border: '1px solid #334155',
+  padding: '6px 12px',
+  background: '#0d1526',
+  border: '1px solid #1e3a5f',
   borderRadius: 8,
-  color: '#cbd5e1',
+  color: '#94a3b8',
   cursor: 'pointer',
   fontSize: 12,
+  fontFamily: "'Inter', system-ui, sans-serif",
 };
 
 const linkButton: React.CSSProperties = {
   padding: '10px 16px',
-  background: '#0f172a',
-  border: '1px solid #334155',
-  borderRadius: 8,
-  color: '#94a3b8',
+  background: '#0d1526',
+  border: '1px solid #1e3a5f',
+  borderRadius: 10,
+  color: '#64748b',
   textDecoration: 'none',
   fontSize: 13,
   display: 'inline-flex',
   alignItems: 'center',
+  fontFamily: "'Inter', system-ui, sans-serif",
 };
 
 const labelStyle: React.CSSProperties = {
-  fontSize: 11,
-  color: '#64748b',
-  letterSpacing: 1.4,
+  fontSize: 10,
+  color: '#4a6fa5',
+  letterSpacing: 1.8,
   textTransform: 'uppercase',
+  fontWeight: 600,
 };
 
 function tagStyle(color: string): React.CSSProperties {
@@ -1340,9 +1352,11 @@ function tagStyle(color: string): React.CSSProperties {
     alignItems: 'center',
     padding: '4px 10px',
     borderRadius: 999,
-    background: `${color}20`,
+    background: `${color}18`,
     color,
     fontSize: 11,
+    fontWeight: 500,
+    border: `1px solid ${color}30`,
   };
 }
 
