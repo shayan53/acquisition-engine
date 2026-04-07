@@ -265,6 +265,33 @@ async function createOpportunity(contactId: string, lead: Record<string, unknown
   return opportunity as { id: string };
 }
 
+async function resolveSequenceId(): Promise<string | null> {
+  if (env.crmSequenceId) return env.crmSequenceId;
+
+  try {
+    const sequences = await crmFetch('/api/crm/sequences');
+    if (!Array.isArray(sequences) || sequences.length === 0) return null;
+    const active = sequences.filter((s: any) => s.status === 'active');
+    const match = active.find((s: any) =>
+      String(s.name || '').toLowerCase().includes('acquisition')
+    ) || active[0] || sequences[0];
+    return match?.id || null;
+  } catch {
+    return null;
+  }
+}
+
+async function enrollInSequence(contactId: string): Promise<{ enrolled: number; sequenceId: string | null }> {
+  const sequenceId = await resolveSequenceId();
+  if (!sequenceId) return { enrolled: 0, sequenceId: null };
+
+  await crmFetch('/api/crm/sequences/enroll', {
+    method: 'POST',
+    body: JSON.stringify({ contact_id: contactId, sequence_id: sequenceId }),
+  });
+  return { enrolled: 1, sequenceId };
+}
+
 export async function syncLeadToCrm(input: SyncLeadInput) {
   const lead = await getLead(input.leadId);
   if (!lead) {
@@ -275,11 +302,23 @@ export async function syncLeadToCrm(input: SyncLeadInput) {
   const contact = await upsertContact(record);
   const opportunity = input.createOpportunity ? await createOpportunity(contact.id, record) : null;
 
+  let sequenceId: string | null = null;
+  let sequenceEnrolled = false;
+  try {
+    const result = await enrollInSequence(contact.id);
+    sequenceId = result.sequenceId;
+    sequenceEnrolled = result.enrolled > 0;
+  } catch {
+    // Sequence enrollment is best-effort; don't fail the sync
+  }
+
   return {
     ok: true,
     leadId: input.leadId,
     createOpportunity: !!input.createOpportunity,
     crmContactId: contact.id,
     crmOpportunityId: opportunity?.id || null,
+    sequenceId,
+    sequenceEnrolled,
   };
 }

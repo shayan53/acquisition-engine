@@ -22,5 +22,6 @@ export const env = {
   crmBaseUrl: process.env.CRM_BASE_URL || '',
   crmApiKey: process.env.CRM_API_KEY || '',
   crmSessionCookie: process.env.CRM_SESSION_COOKIE || '',
+  crmSequenceId: process.env.CRM_SEQUENCE_ID || '',
   required,
 };
