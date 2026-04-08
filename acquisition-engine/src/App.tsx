@@ -234,6 +234,8 @@ function App() {
   const [selectedLeadId, setSelectedLeadId] = useState<string>('');
   const [stageFilter, setStageFilter] = useState<'All' | LeadStage>('All');
   const [crmFilter, setCrmFilter] = useState<'all' | CrmStatus>('all');
+  const [selectedLeadIds, setSelectedLeadIds] = useState<Set<string>>(new Set());
+  const [bulkSyncing, setBulkSyncing] = useState(false);
   const [queueFilter, setQueueFilter] = useState<'all' | 'ready' | 'contacted'>('all');
   const [toast, setToast] = useState<{ tone: ToastTone; message: string } | null>(null);
   const [aiBusy, setAiBusy] = useState(false);
@@ -660,6 +662,29 @@ Format:
     showToast(`${lead.company} marked as synced to CRM locally.`);
   }
 
+  async function bulkSyncToCrm() {
+    if (selectedLeadIds.size === 0) return;
+    setBulkSyncing(true);
+    let succeeded = 0;
+    let failed = 0;
+    for (const id of Array.from(selectedLeadIds)) {
+      const lead = leads.find((l) => l.id === id);
+      if (!lead || lead.crmStatus === 'synced') continue;
+      try {
+        const result = await apiPost<{ lead: Lead | null }>(`/api/leads/${id}/sync-crm`, { createOpportunity: true });
+        if (result.lead) {
+          setLeads((current) => current.map((item) => item.id === id ? result.lead as Lead : item));
+        }
+        succeeded++;
+      } catch {
+        failed++;
+      }
+    }
+    setBulkSyncing(false);
+    setSelectedLeadIds(new Set());
+    showToast(failed > 0 ? `${succeeded} synced, ${failed} failed.` : `${succeeded} leads synced to CRM.`);
+  }
+
   async function generateAI(lead: Lead) {
     setAiBusy(true);
     try {
@@ -931,7 +956,7 @@ PITCH:
                   </div>
                 ) : null}
 
-                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 14, alignItems: 'center' }}>
                   <select value={stageFilter} onChange={(e) => setStageFilter(e.target.value as 'All' | LeadStage)} style={inputStyle}>
                     <option value="All">All stages</option>
                     {STAGES.map((stage) => <option key={stage} value={stage}>{stage}</option>)}
@@ -942,6 +967,27 @@ PITCH:
                     <option value="synced">Synced</option>
                     <option value="not-sent">Not sent</option>
                   </select>
+                  <button
+                    onClick={() => {
+                      if (selectedLeadIds.size === filteredLeads.length) {
+                        setSelectedLeadIds(new Set());
+                      } else {
+                        setSelectedLeadIds(new Set(filteredLeads.map((l) => l.id)));
+                      }
+                    }}
+                    style={secondaryButton}
+                  >
+                    {selectedLeadIds.size === filteredLeads.length && filteredLeads.length > 0 ? 'Deselect All' : 'Select All'}
+                  </button>
+                  {selectedLeadIds.size > 0 && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 14px', background: '#0f2340', border: '1px solid #2a4a7f', borderRadius: 10 }}>
+                      <span style={{ fontSize: 13, color: '#93c5fd' }}>{selectedLeadIds.size} selected</span>
+                      <button onClick={() => void bulkSyncToCrm()} disabled={bulkSyncing} style={primaryButton}>
+                        {bulkSyncing ? 'Syncing...' : 'Sync to CRM'}
+                      </button>
+                      <button onClick={() => setSelectedLeadIds(new Set())} style={secondaryButton}>Clear</button>
+                    </div>
+                  )}
                 </div>
                 {filteredLeads.length === 0 ? (
                   <div style={{ textAlign: 'center', padding: '80px 0', color: '#475569' }}>
@@ -951,12 +997,26 @@ PITCH:
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                     {filteredLeads.map((lead) => (
-                      <div key={lead.id} style={{ background: '#0d1526', border: '1px solid #1a2f50', borderRadius: 12, padding: 16 }}>
+                      <div key={lead.id} style={{ background: selectedLeadIds.has(lead.id) ? '#0f2340' : '#0d1526', border: `1px solid ${selectedLeadIds.has(lead.id) ? '#2a4a7f' : '#1a2f50'}`, borderRadius: 12, padding: 16 }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-                          <div>
+                          <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+                            <input
+                              type="checkbox"
+                              checked={selectedLeadIds.has(lead.id)}
+                              onChange={(e) => {
+                                setSelectedLeadIds((prev) => {
+                                  const next = new Set(prev);
+                                  if (e.target.checked) next.add(lead.id); else next.delete(lead.id);
+                                  return next;
+                                });
+                              }}
+                              style={{ marginTop: 3, accentColor: '#3b82f6', width: 16, height: 16, cursor: 'pointer', flexShrink: 0 }}
+                            />
+                            <div>
                             <div style={{ fontWeight: 'bold', color: '#f1f5f9', fontSize: 15 }}>{lead.ownerName}</div>
                             <div style={{ fontSize: 12, color: '#60a5fa' }}>{lead.ownerTitle} · {lead.company}</div>
                             <div style={{ fontSize: 11, color: '#64748b', marginTop: 3 }}>{lead.address}</div>
+                            </div>
                           </div>
                           <div style={{ textAlign: 'right' }}>
                             <div style={{ color: '#10b981', fontWeight: 'bold', fontSize: 13 }}>{lead.revenue}</div>
