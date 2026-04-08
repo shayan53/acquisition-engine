@@ -28,5 +28,5 @@ export async function runAnthropicPrompt(prompt: string, maxTokens = 1600) {
 }
 
 export async function generateLeadPrep(prompt: string) {
-  return runAnthropicPrompt(prompt, 1600);
+  return runAnthropicPrompt(prompt, 4000);
 }

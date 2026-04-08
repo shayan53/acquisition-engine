@@ -174,6 +174,7 @@ export async function searchJobRoutes(app: FastifyInstance) {
         leadsSkipped: skipped,
       });
     } catch (error: any) {
+      request.log.error({ err: error }, 'run-once failed');
       await updateSearchRun(runId, {
         status: 'failed',
         error: error?.message || 'Search failed',
