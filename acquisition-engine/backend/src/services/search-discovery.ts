@@ -107,10 +107,8 @@ Respond with ONLY a valid JSON array, no explanation, no markdown, no code fence
   const text = await generateLeadPrep(prompt);
   // Strip markdown code fences if present
   const cleaned = text.replace(/```[a-z]*\n?/gi, '').trim();
-  console.error('[search-discovery] raw response:', JSON.stringify(text.slice(0, 300)));
   const match = cleaned.match(/\[[\s\S]*\]/);
   if (!match) {
-    console.error('[search-discovery] no JSON array found in cleaned text:', JSON.stringify(cleaned.slice(0, 300)));
     throw new Error('No search results were returned.');
   }
 
