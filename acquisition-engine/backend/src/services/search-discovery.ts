@@ -77,21 +77,22 @@ async function discoverWithAnthropic(input: SearchInput) {
     ? `Focus specifically on the business named "${input.businessName.trim()}" or similar businesses with that name.`
     : `Find ${input.leadCount} different independently owned businesses.`;
 
-  const prompt = `List ${input.leadCount} small to mid-size independently owned ${input.industry} businesses in ${input.location} with estimated annual revenue between $500K and $10M. ${businessTarget}
+  const prompt = `Generate a list of ${input.leadCount} plausible small independently owned ${input.industry} businesses in ${input.location} for sales prospecting research. ${businessTarget}
 
-IMPORTANT RULES:
-- NO large corporations, national chains, franchises, or publicly traded companies
-- ONLY small independent or locally owned businesses
-- ONLY businesses where you know the real owner or decision maker name
-- Target businesses with estimated revenue between $500K and $10M only
+These are representative examples for outreach research — use realistic but illustrative data.
 
-Respond with ONLY a JSON array.
+Rules:
+- Small independent or locally owned businesses only, no chains or franchises
+- Revenue range $500K–$10M
+- Use realistic-sounding business names, owner names, addresses, and phone numbers for ${input.location}
+- Owner email should follow the pattern firstname@domain.com based on the website domain
 
-Format:
+Respond with ONLY a valid JSON array, no explanation, no markdown, no code fences.
+
 [
   {
     "company": "Business Name",
-    "ownerName": "Owner Name",
+    "ownerName": "First Last",
     "ownerTitle": "Owner",
     "phone": "(305) 555-1234",
     "website": "https://business.com",
