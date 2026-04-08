@@ -104,7 +104,9 @@ Format:
 ]`;
 
   const text = await generateLeadPrep(prompt);
-  const match = text.match(/\[[\s\S]*\]/);
+  // Strip markdown code fences if present
+  const cleaned = text.replace(/```[a-z]*\n?/gi, '').trim();
+  const match = cleaned.match(/\[[\s\S]*\]/);
   if (!match) {
     throw new Error('No search results were returned.');
   }
