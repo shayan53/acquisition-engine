@@ -5,4 +5,4 @@ nixPkgs = ["caddy"]
 cmds = []
 
 [start]
-cmd = "caddy file-server --root dist --listen :$PORT"
+cmd = "caddy run --config Caddyfile"
