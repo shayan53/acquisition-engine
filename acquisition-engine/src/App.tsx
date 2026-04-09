@@ -1077,7 +1077,32 @@ PITCH:
 
         {tab === 'pipeline' ? (
           <div>
-            <h2 style={{ margin: '0 0 24px', fontSize: 22, color: '#f1f5f9' }}>Pipeline</h2>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20, flexWrap: 'wrap', gap: 12 }}>
+              <h2 style={{ margin: 0, fontSize: 22, color: '#f1f5f9' }}>Pipeline</h2>
+              <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                <button
+                  onClick={() => {
+                    if (selectedLeadIds.size === leads.length) {
+                      setSelectedLeadIds(new Set());
+                    } else {
+                      setSelectedLeadIds(new Set(leads.map((l) => l.id)));
+                    }
+                  }}
+                  style={secondaryButton}
+                >
+                  {selectedLeadIds.size === leads.length && leads.length > 0 ? 'Deselect All' : 'Select All'}
+                </button>
+                {selectedLeadIds.size > 0 && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 14px', background: '#0f2340', border: '1px solid #2a4a7f', borderRadius: 10 }}>
+                    <span style={{ fontSize: 13, color: '#93c5fd' }}>{selectedLeadIds.size} selected</span>
+                    <button onClick={() => void bulkSyncToCrm()} disabled={bulkSyncing} style={primaryButton}>
+                      {bulkSyncing ? 'Syncing...' : 'Sync to CRM'}
+                    </button>
+                    <button onClick={() => setSelectedLeadIds(new Set())} style={secondaryButton}>Clear</button>
+                  </div>
+                )}
+              </div>
+            </div>
             <div style={{ display: 'flex', gap: 14, overflowX: 'auto', paddingBottom: 12 }}>
               {STAGES.map((stage) => {
                 const stageLeads = leads.filter((lead) => lead.stage === stage);
@@ -1089,15 +1114,33 @@ PITCH:
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
                       {stageLeads.map((lead) => (
-                        <button
+                        <div
                           key={lead.id}
-                          onClick={() => { setSelectedLeadId(lead.id); setTab('prep'); }}
-                          style={{ background: '#1e293b', border: '1px solid #1e3a5f', borderRadius: 10, padding: 12, textAlign: 'left', cursor: 'pointer', color: '#f8fafc' }}
+                          style={{ background: selectedLeadIds.has(lead.id) ? '#0f2340' : '#1e293b', border: `1px solid ${selectedLeadIds.has(lead.id) ? '#2a4a7f' : '#1e3a5f'}`, borderRadius: 10, padding: 12, color: '#f8fafc' }}
                         >
-                          <div style={{ fontWeight: 'bold', fontSize: 13 }}>{lead.ownerName}</div>
-                          <div style={{ fontSize: 11, color: '#60a5fa', marginTop: 2 }}>{lead.company}</div>
-                          <div style={{ fontSize: 11, color: '#64748b', marginTop: 6 }}>{lead.revenue}</div>
-                        </button>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                            <div
+                              style={{ flex: 1, cursor: 'pointer' }}
+                              onClick={() => { setSelectedLeadId(lead.id); setTab('prep'); }}
+                            >
+                              <div style={{ fontWeight: 'bold', fontSize: 13 }}>{lead.ownerName}</div>
+                              <div style={{ fontSize: 11, color: '#60a5fa', marginTop: 2 }}>{lead.company}</div>
+                              <div style={{ fontSize: 11, color: '#64748b', marginTop: 6 }}>{lead.revenue}</div>
+                            </div>
+                            <input
+                              type="checkbox"
+                              checked={selectedLeadIds.has(lead.id)}
+                              onChange={(e) => {
+                                setSelectedLeadIds((prev) => {
+                                  const next = new Set(prev);
+                                  if (e.target.checked) next.add(lead.id); else next.delete(lead.id);
+                                  return next;
+                                });
+                              }}
+                              style={{ accentColor: '#3b82f6', width: 15, height: 15, cursor: 'pointer', flexShrink: 0, marginTop: 2 }}
+                            />
+                          </div>
+                        </div>
                       ))}
                     </div>
                   </div>
