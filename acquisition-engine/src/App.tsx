@@ -1077,71 +1077,92 @@ PITCH:
 
         {tab === 'pipeline' ? (
           <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20, flexWrap: 'wrap', gap: 12 }}>
-              <h2 style={{ margin: 0, fontSize: 22, color: '#f1f5f9' }}>Pipeline</h2>
-              <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-                <button
-                  onClick={() => {
-                    if (selectedLeadIds.size === leads.length) {
-                      setSelectedLeadIds(new Set());
-                    } else {
-                      setSelectedLeadIds(new Set(leads.map((l) => l.id)));
-                    }
-                  }}
-                  style={secondaryButton}
-                >
-                  {selectedLeadIds.size === leads.length && leads.length > 0 ? 'Deselect All' : 'Select All'}
+            {/* Bulk action bar */}
+            {selectedLeadIds.size > 0 && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 16px', background: '#0f2340', border: '1px solid #2a4a7f', borderRadius: 10, marginBottom: 16 }}>
+                <span style={{ fontSize: 13, color: '#93c5fd', fontWeight: 600 }}>{selectedLeadIds.size} selected</span>
+                <button onClick={() => void bulkSyncToCrm()} disabled={bulkSyncing} style={primaryButton}>
+                  {bulkSyncing ? 'Syncing...' : 'Sync to CRM'}
                 </button>
-                {selectedLeadIds.size > 0 && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 14px', background: '#0f2340', border: '1px solid #2a4a7f', borderRadius: 10 }}>
-                    <span style={{ fontSize: 13, color: '#93c5fd' }}>{selectedLeadIds.size} selected</span>
-                    <button onClick={() => void bulkSyncToCrm()} disabled={bulkSyncing} style={primaryButton}>
-                      {bulkSyncing ? 'Syncing...' : 'Sync to CRM'}
-                    </button>
-                    <button onClick={() => setSelectedLeadIds(new Set())} style={secondaryButton}>Clear</button>
-                  </div>
-                )}
+                <button onClick={() => setSelectedLeadIds(new Set())} style={secondaryButton}>Clear</button>
               </div>
-            </div>
-            <div style={{ display: 'flex', gap: 14, overflowX: 'auto', paddingBottom: 12 }}>
+            )}
+
+            <div style={{ display: 'flex', gap: 12, overflowX: 'auto', paddingBottom: 16 }}>
               {STAGES.map((stage) => {
                 const stageLeads = leads.filter((lead) => lead.stage === stage);
+                const allSelected = stageLeads.length > 0 && stageLeads.every((l) => selectedLeadIds.has(l.id));
                 return (
-                  <div key={stage} style={{ minWidth: 220, flex: '0 0 220px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 12px', background: '#1e293b', borderRadius: 8, borderTop: `3px solid ${STAGE_COLORS[stage]}` }}>
-                      <span style={{ fontSize: 13, fontWeight: 'bold', color: '#f1f5f9' }}>{stage}</span>
-                      <span style={{ fontSize: 11, color: '#94a3b8' }}>{stageLeads.length}</span>
+                  <div key={stage} style={{ minWidth: 200, flex: '0 0 200px' }}>
+                    {/* Column header */}
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 10px', borderBottom: `2px solid ${STAGE_COLORS[stage]}`, marginBottom: 8 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <input
+                          type="checkbox"
+                          checked={allSelected}
+                          onChange={() => {
+                            setSelectedLeadIds((prev) => {
+                              const next = new Set(prev);
+                              if (allSelected) stageLeads.forEach((l) => next.delete(l.id));
+                              else stageLeads.forEach((l) => next.add(l.id));
+                              return next;
+                            });
+                          }}
+                          style={{ accentColor: '#3b82f6', width: 13, height: 13, cursor: 'pointer' }}
+                        />
+                        <span style={{ fontSize: 12, fontWeight: 600, color: '#f1f5f9', textTransform: 'uppercase', letterSpacing: '0.5px' }}>{stage}</span>
+                      </div>
+                      <span style={{ fontSize: 11, color: '#475569', background: '#1e293b', borderRadius: 10, padding: '1px 7px' }}>{stageLeads.length}</span>
                     </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
-                      {stageLeads.map((lead) => (
-                        <div
-                          key={lead.id}
-                          style={{ background: selectedLeadIds.has(lead.id) ? '#0f2340' : '#1e293b', border: `1px solid ${selectedLeadIds.has(lead.id) ? '#2a4a7f' : '#1e3a5f'}`, borderRadius: 10, padding: 12, color: '#f8fafc' }}
-                        >
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-                            <div
-                              style={{ flex: 1, cursor: 'pointer' }}
-                              onClick={() => { setSelectedLeadId(lead.id); setTab('prep'); }}
-                            >
-                              <div style={{ fontWeight: 'bold', fontSize: 13 }}>{lead.ownerName}</div>
-                              <div style={{ fontSize: 11, color: '#60a5fa', marginTop: 2 }}>{lead.company}</div>
-                              <div style={{ fontSize: 11, color: '#64748b', marginTop: 6 }}>{lead.revenue}</div>
-                            </div>
+
+                    {/* Cards */}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      {stageLeads.length === 0 ? (
+                        <div style={{ fontSize: 11, color: '#334155', padding: '12px 4px', textAlign: 'center' }}>Empty</div>
+                      ) : stageLeads.map((lead) => {
+                        const selected = selectedLeadIds.has(lead.id);
+                        return (
+                          <div
+                            key={lead.id}
+                            style={{
+                              background: selected ? '#0d1e38' : '#111827',
+                              border: `1px solid ${selected ? '#3b82f6' : '#1e293b'}`,
+                              borderLeft: `3px solid ${selected ? '#3b82f6' : STAGE_COLORS[stage]}`,
+                              borderRadius: 8,
+                              padding: '9px 10px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 8,
+                              cursor: 'pointer',
+                            }}
+                            onClick={() => {
+                              setSelectedLeadIds((prev) => {
+                                const next = new Set(prev);
+                                if (next.has(lead.id)) next.delete(lead.id); else next.add(lead.id);
+                                return next;
+                              });
+                            }}
+                          >
                             <input
                               type="checkbox"
-                              checked={selectedLeadIds.has(lead.id)}
-                              onChange={(e) => {
-                                setSelectedLeadIds((prev) => {
-                                  const next = new Set(prev);
-                                  if (e.target.checked) next.add(lead.id); else next.delete(lead.id);
-                                  return next;
-                                });
-                              }}
-                              style={{ accentColor: '#3b82f6', width: 15, height: 15, cursor: 'pointer', flexShrink: 0, marginTop: 2 }}
+                              checked={selected}
+                              onChange={() => {}}
+                              onClick={(e) => e.stopPropagation()}
+                              style={{ accentColor: '#3b82f6', width: 13, height: 13, cursor: 'pointer', flexShrink: 0 }}
                             />
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <div style={{ fontWeight: 600, fontSize: 12, color: '#f1f5f9', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{lead.ownerName}</div>
+                              <div style={{ fontSize: 11, color: '#60a5fa', marginTop: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{lead.company}</div>
+                              <div style={{ fontSize: 10, color: '#475569', marginTop: 3 }}>{lead.revenue} · {lead.crmStatus === 'synced' ? <span style={{ color: '#34d399' }}>synced</span> : <span style={{ color: '#64748b' }}>not synced</span>}</div>
+                            </div>
+                            <button
+                              onClick={(e) => { e.stopPropagation(); setSelectedLeadId(lead.id); setTab('prep'); }}
+                              style={{ background: 'none', border: 'none', color: '#475569', cursor: 'pointer', fontSize: 14, padding: '2px 4px', flexShrink: 0 }}
+                              title="Open prep"
+                            >→</button>
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 );
