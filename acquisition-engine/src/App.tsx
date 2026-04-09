@@ -801,7 +801,7 @@ PITCH:
         </div>
       ) : null}
 
-      <aside style={{ width: 240, background: '#060d1a', borderRight: '1px solid #1a2744', display: 'flex', flexDirection: 'column' }}>
+      <aside style={{ width: 192, flexShrink: 0, background: '#060d1a', borderRight: '1px solid #1a2744', display: 'flex', flexDirection: 'column' }}>
         <div style={{ padding: '28px 20px 20px', borderBottom: '1px solid #1a2744' }}>
           <div style={{ fontSize: 9, letterSpacing: 4, color: '#3b82f6', textTransform: 'uppercase', marginBottom: 6, fontWeight: 600 }}>Clarity Capital</div>
           <div style={{ fontSize: 17, fontWeight: 700, color: '#f8fafc', letterSpacing: '-0.3px' }}>Acquisition Engine</div>
@@ -851,7 +851,7 @@ PITCH:
         </div>
       </aside>
 
-      <main style={{ flex: 1, padding: '20px 24px', overflow: 'auto', background: '#0a0f1e', minWidth: 0 }}>
+      <main style={{ flex: 1, padding: '16px', overflow: 'auto', background: '#0a0f1e', minWidth: 0 }}>
         {tab === 'leads' ? (
           <div>
             {/* Header row: title + stats */}
@@ -956,29 +956,38 @@ PITCH:
               <span style={{ marginLeft: 'auto', fontSize: 11.5, color: '#334155' }}>{filteredLeads.length} leads</span>
             </div>
 
-            {/* Leads list — full width */}
+            {/* Leads table */}
             {filteredLeads.length === 0 ? (
               <div style={{ textAlign: 'center', padding: '60px 0', color: '#475569' }}>No leads match the current filters.</div>
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                {filteredLeads.map((lead) => {
+              <div style={{ border: '1px solid #192a45', borderRadius: 8, overflow: 'hidden' }}>
+                {/* Table header */}
+                <div style={{ display: 'grid', gridTemplateColumns: '32px 1fr 130px 100px 80px 92px 44px auto', gap: 0, padding: '7px 12px', background: '#080f1c', borderBottom: '1px solid #192a45' }}>
+                  <div />
+                  <div style={{ fontSize: 10, color: '#334155', textTransform: 'uppercase', letterSpacing: 1.2, fontWeight: 600 }}>Name</div>
+                  <div style={{ fontSize: 10, color: '#334155', textTransform: 'uppercase', letterSpacing: 1.2, fontWeight: 600 }}>Industry</div>
+                  <div style={{ fontSize: 10, color: '#334155', textTransform: 'uppercase', letterSpacing: 1.2, fontWeight: 600 }}>Revenue</div>
+                  <div style={{ fontSize: 10, color: '#334155', textTransform: 'uppercase', letterSpacing: 1.2, fontWeight: 600 }}>Stage</div>
+                  <div style={{ fontSize: 10, color: '#334155', textTransform: 'uppercase', letterSpacing: 1.2, fontWeight: 600 }}>CRM</div>
+                  <div style={{ fontSize: 10, color: '#334155', textTransform: 'uppercase', letterSpacing: 1.2, fontWeight: 600 }}>Rtg</div>
+                  <div />
+                </div>
+                {filteredLeads.map((lead, i) => {
                   const selected = selectedLeadIds.has(lead.id);
                   const displayName = lead.ownerName || lead.company || '—';
-                  const displayCompany = lead.ownerName ? lead.company : '';
+                  const displayCompany = lead.ownerName && lead.company ? lead.company : '';
                   return (
                     <div
                       key={lead.id}
                       style={{
-                        display: 'flex',
+                        display: 'grid',
+                        gridTemplateColumns: '32px 1fr 130px 100px 80px 92px 44px auto',
+                        gap: 0,
                         alignItems: 'center',
-                        gap: 10,
-                        padding: '9px 12px',
-                        background: selected ? '#0c1e3c' : '#0d1526',
-                        border: `1px solid ${selected ? '#1e4080' : '#192a45'}`,
+                        padding: '8px 12px',
+                        background: selected ? '#0b1d38' : '#0d1526',
                         borderLeft: `3px solid ${STAGE_COLORS[lead.stage]}`,
-                        borderRadius: 7,
-                        flexWrap: 'nowrap',
-                        minWidth: 0,
+                        borderBottom: i < filteredLeads.length - 1 ? '1px solid #111d30' : 'none',
                       }}
                     >
                       <input
@@ -991,40 +1000,26 @@ PITCH:
                             return next;
                           });
                         }}
-                        style={{ accentColor: '#3b82f6', width: 14, height: 14, cursor: 'pointer', flexShrink: 0 }}
+                        style={{ accentColor: '#3b82f6', width: 13, height: 13, cursor: 'pointer' }}
                       />
-
-                      {/* Name + company */}
-                      <div style={{ flex: '1 1 180px', minWidth: 0 }}>
+                      <div style={{ minWidth: 0, paddingRight: 12 }}>
                         <div style={{ fontWeight: 600, color: '#f1f5f9', fontSize: 13, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{displayName}</div>
                         {displayCompany ? <div style={{ fontSize: 11, color: '#60a5fa', marginTop: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{displayCompany}</div> : null}
                       </div>
-
-                      {/* Industry */}
-                      <div style={{ flex: '0 1 140px', minWidth: 0, fontSize: 11.5, color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{lead.industry}</div>
-
-                      {/* Revenue */}
-                      <div style={{ flex: '0 0 90px', fontSize: 12, color: '#10b981', fontWeight: 600, whiteSpace: 'nowrap' }}>{lead.revenue || '—'}</div>
-
-                      {/* Stage pill */}
-                      <div style={{ flex: '0 0 80px' }}>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', padding: '2px 8px', borderRadius: 999, background: `${STAGE_COLORS[lead.stage]}18`, color: STAGE_COLORS[lead.stage], fontSize: 10.5, fontWeight: 500, border: `1px solid ${STAGE_COLORS[lead.stage]}30`, whiteSpace: 'nowrap' }}>{lead.stage}</span>
+                      <div style={{ fontSize: 11.5, color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', paddingRight: 8 }}>{lead.industry}</div>
+                      <div style={{ fontSize: 12, color: '#10b981', fontWeight: 600, whiteSpace: 'nowrap' }}>{lead.revenue || '—'}</div>
+                      <div>
+                        <span style={{ display: 'inline-flex', padding: '2px 7px', borderRadius: 999, background: `${STAGE_COLORS[lead.stage]}18`, color: STAGE_COLORS[lead.stage], fontSize: 10.5, fontWeight: 500, border: `1px solid ${STAGE_COLORS[lead.stage]}30`, whiteSpace: 'nowrap' }}>{lead.stage}</span>
                       </div>
-
-                      {/* CRM pill */}
-                      <div style={{ flex: '0 0 82px' }}>
+                      <div>
                         {lead.crmStatus === 'synced'
-                          ? <span style={{ display: 'inline-flex', alignItems: 'center', padding: '2px 8px', borderRadius: 999, background: '#0ea5e912', color: '#0ea5e9', fontSize: 10.5, fontWeight: 500, border: '1px solid #0ea5e930', whiteSpace: 'nowrap' }}>✓ Synced</span>
+                          ? <span style={{ display: 'inline-flex', padding: '2px 7px', borderRadius: 999, background: '#0ea5e912', color: '#0ea5e9', fontSize: 10.5, fontWeight: 500, border: '1px solid #0ea5e930', whiteSpace: 'nowrap' }}>✓ Synced</span>
                           : lead.crmStatus === 'ready-to-sync'
-                            ? <span style={{ display: 'inline-flex', alignItems: 'center', padding: '2px 8px', borderRadius: 999, background: '#38bdf812', color: '#38bdf8', fontSize: 10.5, fontWeight: 500, border: '1px solid #38bdf830', whiteSpace: 'nowrap' }}>CRM ready</span>
-                            : <span style={{ display: 'inline-flex', alignItems: 'center', padding: '2px 8px', borderRadius: 999, background: '#1e293b', color: '#475569', fontSize: 10.5, fontWeight: 500, border: '1px solid #334155', whiteSpace: 'nowrap' }}>Not sent</span>}
+                            ? <span style={{ display: 'inline-flex', padding: '2px 7px', borderRadius: 999, background: '#38bdf812', color: '#38bdf8', fontSize: 10.5, fontWeight: 500, border: '1px solid #38bdf830', whiteSpace: 'nowrap' }}>CRM ready</span>
+                            : <span style={{ display: 'inline-flex', padding: '2px 7px', borderRadius: 999, background: '#1e293b', color: '#475569', fontSize: 10.5, fontWeight: 500, border: '1px solid #334155', whiteSpace: 'nowrap' }}>—</span>}
                       </div>
-
-                      {/* Rating */}
-                      <div style={{ flex: '0 0 40px', fontSize: 11.5, color: lead.rating ? '#f59e0b' : '#1e293b', fontWeight: 500, whiteSpace: 'nowrap' }}>{lead.rating ? `★${lead.rating}` : '—'}</div>
-
-                      {/* Actions */}
-                      <div style={{ flex: '0 0 auto', display: 'flex', gap: 5, marginLeft: 'auto' }}>
+                      <div style={{ fontSize: 11.5, color: lead.rating ? '#f59e0b' : '#1e293b', fontWeight: 500 }}>{lead.rating ? `★${lead.rating}` : '—'}</div>
+                      <div style={{ display: 'flex', gap: 4 }}>
                         <button onClick={() => { setSelectedLeadId(lead.id); setTab('prep'); }} style={rowActionBtn}>Prep →</button>
                         {lead.crmStatus !== 'synced' ? <button onClick={() => markSyncedToCrm(lead)} style={rowActionBtn}>Sync</button> : null}
                         <a href={lead.apolloSearch} target="_blank" rel="noreferrer" style={rowLinkBtn}>Apollo</a>
