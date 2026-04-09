@@ -1234,189 +1234,240 @@ PITCH:
         {/* ── AI PREP STATION ─────────────────────── */}
         {tab === 'prep' ? (
           <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, marginBottom: 14, flexWrap: 'wrap' }}>
+            {/* Header */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, marginBottom: 12, flexWrap: 'wrap' }}>
               <div>
-                <h2 style={{ margin: '0 0 4px', fontSize: 18, fontWeight: 700, color: '#eef4ff' }}>AI Prep Station</h2>
-                <p style={{ margin: 0, color: '#6f84a3', fontSize: 13 }}>Review the next-ready lead and move it into outreach.</p>
+                <h2 style={{ margin: '0 0 3px', fontSize: 18, fontWeight: 700, color: '#eef4ff' }}>AI Prep Station</h2>
+                <p style={{ margin: 0, color: '#4a5c6e', fontSize: 12 }}>Review the next-ready lead and move it into outreach.</p>
               </div>
-              <div style={{ minWidth: 300 }}>
-                <select value={selectedLeadId} onChange={(e) => { setSelectedLeadId(e.target.value); setAiScript(''); setAiPitch(''); }} style={{ ...inputStyle, width: '100%' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <div style={{ display: 'flex', gap: 4 }}>
+                  {([
+                    ['all', `All (${prepQueue2.length})`],
+                    ['ready', `Ready (${prepQueue2.filter((l) => l.stage === 'Ready').length})`],
+                    ['contacted', `Contacted (${prepQueue2.filter((l) => l.stage === 'Contacted').length})`],
+                  ] as [string, string][]).map(([id, label]) => (
+                    <button
+                      key={id}
+                      onClick={() => setQueueFilter(id as 'all' | 'ready' | 'contacted')}
+                      style={{
+                        padding: '5px 12px', borderRadius: 7,
+                        border: `1px solid ${queueFilter === id ? '#28466f' : '#1b2b45'}`,
+                        background: queueFilter === id ? '#101d32' : 'transparent',
+                        color: queueFilter === id ? '#67a2ff' : '#4a5c6e',
+                        cursor: 'pointer', fontSize: 12, fontWeight: queueFilter === id ? 600 : 400,
+                        fontFamily: "'Inter', system-ui, sans-serif",
+                      }}
+                    >{label}</button>
+                  ))}
+                </div>
+                <select value={selectedLeadId} onChange={(e) => { setSelectedLeadId(e.target.value); setAiScript(''); setAiPitch(''); }} style={{ ...inputStyle, fontSize: 12, padding: '6px 10px', minWidth: 240 }}>
                   <option value="">— Select a lead —</option>
                   {workingQueue.map((lead) => <option key={lead.id} value={lead.id}>{lead.ownerName || lead.company} — {lead.company}</option>)}
                 </select>
               </div>
             </div>
-            <div style={{ marginBottom: 14, display: 'flex', gap: 6 }}>
-              {([
-                ['all', `All (${prepQueue2.length})`],
-                ['ready', `Ready (${prepQueue2.filter((l) => l.stage === 'Ready').length})`],
-                ['contacted', `Contacted (${prepQueue2.filter((l) => l.stage === 'Contacted').length})`],
-              ] as [string, string][]).map(([id, label]) => (
-                <button
-                  key={id}
-                  onClick={() => setQueueFilter(id as 'all' | 'ready' | 'contacted')}
-                  style={{
-                    padding: '6px 14px', borderRadius: 8,
-                    border: `1px solid ${queueFilter === id ? '#28466f' : '#1b2b45'}`,
-                    background: queueFilter === id ? '#101d32' : 'transparent',
-                    color: queueFilter === id ? '#67a2ff' : '#6f84a3',
-                    cursor: 'pointer', fontSize: 12.5, fontWeight: queueFilter === id ? 600 : 400,
-                    fontFamily: "'Inter', system-ui, sans-serif",
-                  }}
-                >{label}</button>
-              ))}
-            </div>
 
             {!selectedLead ? (
-              <div style={{ textAlign: 'center', padding: '80px 0', color: '#6f84a3', background: '#0d1726', border: '1px solid #1b2b45', borderRadius: 12 }}>
-                <div style={{ fontWeight: 600, fontSize: 14 }}>Select a lead to start prep</div>
-                <div style={{ fontSize: 12, color: '#4a5c6e', marginTop: 4 }}>Ready and Contacted leads appear in the queue above</div>
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '70px 0', background: '#0b1422', border: '1px dashed #1b2b45', borderRadius: 12 }}>
+                <div style={{ fontSize: 28, marginBottom: 12, opacity: 0.4 }}>⚡</div>
+                <div style={{ fontWeight: 600, fontSize: 14, color: '#9fb0c9' }}>No lead selected</div>
+                <div style={{ fontSize: 12, color: '#2f3c50', marginTop: 5 }}>Pick a lead from the dropdown above to start prep</div>
               </div>
             ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.8fr', gap: 14 }}>
-                {/* LEFT */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1.15fr 0.85fr', gap: 12, alignItems: 'start' }}>
+
+                {/* ── LEFT COLUMN ── */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  {/* Lead header */}
-                  <div style={{ background: '#0d1726', border: '1px solid #1b2b45', borderRadius: 12, padding: 18 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'flex-start' }}>
-                      <div>
-                        <div style={{ fontSize: 20, fontWeight: 700, color: '#eef4ff' }}>{selectedLead.ownerName || selectedLead.company}</div>
-                        <div style={{ fontSize: 13, color: '#59a1ff', marginTop: 3 }}>{selectedLead.ownerTitle} · {selectedLead.company}</div>
-                        <div style={{ fontSize: 12, color: '#6f84a3', marginTop: 3 }}>{selectedLead.address}</div>
+
+                  {/* Lead identity block */}
+                  <div style={{ background: '#0b1422', border: '1px solid #1a2b40', borderRadius: 10, padding: '14px 16px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, marginBottom: 12 }}>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: 17, fontWeight: 700, color: '#ddeeff', lineHeight: 1.2 }}>{selectedLead.ownerName || selectedLead.company}</div>
+                        <div style={{ fontSize: 12.5, color: '#4a7abf', marginTop: 3 }}>
+                          {[selectedLead.ownerTitle, selectedLead.company].filter(Boolean).join(' · ')}
+                        </div>
+                        {selectedLead.address ? <div style={{ fontSize: 11.5, color: '#2f3c50', marginTop: 3 }}>{selectedLead.address}</div> : null}
                       </div>
-                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
                         <span style={pill(selectedLead.stage === 'Ready' ? 'green' : selectedLead.stage === 'Contacted' ? 'blue' : 'neutral')}>{selectedLead.stage}</span>
                         <span style={pill('neutral')}>{selectedLead.enrichmentStatus}</span>
                       </div>
                     </div>
-                    <div style={{ marginTop: 14, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                      {[
+                    {/* Inline facts row */}
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '5px 12px', borderTop: '1px solid #111d2e', paddingTop: 10 }}>
+                      {([
                         ['Revenue', selectedLead.revenue, '#16c784'],
-                        ['Phone', selectedLead.phone, '#eef4ff'],
-                        ['Website', selectedLead.website, '#eef4ff'],
-                        ['Email', selectedLead.ownerEmail, '#eef4ff'],
-                      ].map(([label, value, color]) => (
-                        <div key={label} style={{ background: '#080f1c', border: '1px solid #1b2b45', borderRadius: 8, padding: '9px 12px' }}>
-                          <div style={{ fontSize: 10, letterSpacing: 1.2, color: '#6f84a3', textTransform: 'uppercase', fontWeight: 600 }}>{label}</div>
-                          <div style={{ fontSize: 13, color, marginTop: 3, wordBreak: 'break-all' }}>{value || '—'}</div>
+                        ['Phone', selectedLead.phone, '#c8d8ee'],
+                        ['Email', selectedLead.ownerEmail, '#c8d8ee'],
+                        ['Website', selectedLead.website, '#c8d8ee'],
+                      ] as [string, string, string][]).map(([label, value, color]) => (
+                        <div key={label} style={{ display: 'flex', gap: 6, alignItems: 'baseline' }}>
+                          <span style={{ fontSize: 10, letterSpacing: 1, color: '#2f3c50', textTransform: 'uppercase', fontWeight: 600, flexShrink: 0, width: 52 }}>{label}</span>
+                          <span style={{ fontSize: 12.5, color: value ? color : '#2f3c50', wordBreak: 'break-all' }}>{value || '—'}</span>
                         </div>
                       ))}
                     </div>
                   </div>
 
                   {/* Prep summary */}
-                  <div style={{ background: '#0d1726', border: '1px solid #1b2b45', borderRadius: 12, padding: 16 }}>
-                    <div style={{ fontSize: 10, letterSpacing: 1.5, color: '#6f84a3', textTransform: 'uppercase', fontWeight: 600, marginBottom: 8 }}>Prep Summary</div>
-                    <div style={{ fontSize: 13.5, color: '#d0dff0', lineHeight: 1.7 }}>{selectedLead.prepSummary}</div>
+                  <div style={{ background: '#0b1422', border: '1px solid #1a2b40', borderRadius: 10, padding: '12px 16px' }}>
+                    <div style={{ fontSize: 10, letterSpacing: 1.3, color: '#4a5c6e', textTransform: 'uppercase', fontWeight: 600, marginBottom: 7 }}>Prep Summary</div>
+                    <div style={{ fontSize: 13, color: '#b0c4de', lineHeight: 1.65 }}>{selectedLead.prepSummary || <span style={{ color: '#2f3c50', fontStyle: 'italic' }}>No summary yet — generate prep to fill.</span>}</div>
                   </div>
 
                   {/* Outreach angle — prominent */}
-                  <div style={{ background: '#0d1726', border: '1px solid #1b2b45', borderLeft: '3px solid #2f6df6', borderRadius: 12, padding: 16 }}>
-                    <div style={{ fontSize: 10, letterSpacing: 1.5, color: '#2f6df6', textTransform: 'uppercase', fontWeight: 700, marginBottom: 8 }}>Recommended Outreach Angle</div>
-                    <div style={{ fontSize: 13.5, color: '#d0dff0', lineHeight: 1.7 }}>{selectedLead.outreachAngle}</div>
+                  <div style={{ background: '#071530', border: '1px solid #1e3a5f', borderLeft: '3px solid #2f6df6', borderRadius: 10, padding: '13px 16px' }}>
+                    <div style={{ fontSize: 10, letterSpacing: 1.3, color: '#4a8adf', textTransform: 'uppercase', fontWeight: 700, marginBottom: 8 }}>⚡ Recommended Outreach Angle</div>
+                    <div style={{ fontSize: 13.5, color: '#c8ddf8', lineHeight: 1.7, fontWeight: 500 }}>
+                      {selectedLead.outreachAngle || <span style={{ color: '#2f4060', fontWeight: 400, fontStyle: 'italic' }}>No angle yet — generate prep to fill.</span>}
+                    </div>
                   </div>
 
-                  {/* CRM Sync */}
-                  <div style={{ background: '#0d1726', border: '1px solid #1b2b45', borderRadius: 12, padding: 16 }}>
-                    <div style={{ fontSize: 10, letterSpacing: 1.5, color: '#6f84a3', textTransform: 'uppercase', fontWeight: 600, marginBottom: 10 }}>CRM Sync</div>
-                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
-                      <span style={pill(selectedLead.crmStatus === 'synced' ? 'green' : 'blue')}>
-                        {selectedLead.crmStatus === 'ready-to-sync' ? 'CRM ready' : selectedLead.crmStatus === 'synced' ? '✓ Synced' : 'Not sent'}
-                      </span>
-                      <span style={pill(selectedLead.crmContactId ? 'blue' : 'neutral')}>contact {selectedLead.crmContactId ? 'linked' : 'missing'}</span>
-                      <span style={pill(selectedLead.crmOpportunityId ? 'green' : 'neutral')}>opp {selectedLead.crmOpportunityId ? 'created' : 'not created'}</span>
-                    </div>
-                    <div style={{ display: 'grid', gap: 6, marginBottom: 10 }}>
-                      <div style={{ fontSize: 12, color: '#9fb0c9' }}>Contact: <code style={{ color: '#eef4ff', background: '#080f1c', padding: '1px 6px', borderRadius: 4, fontSize: 12 }}>{selectedLead.crmContactId || '—'}</code></div>
-                      <div style={{ fontSize: 12, color: '#9fb0c9' }}>Opportunity: <code style={{ color: '#eef4ff', background: '#080f1c', padding: '1px 6px', borderRadius: 4, fontSize: 12 }}>{selectedLead.crmOpportunityId || '—'}</code></div>
-                    </div>
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      {selectedLead.crmContactId ? <button onClick={() => void copyValue(selectedLead.crmContactId!, 'CRM contact ID')} style={chipButton}>Copy Contact ID</button> : null}
-                      {selectedLead.crmOpportunityId ? <button onClick={() => void copyValue(selectedLead.crmOpportunityId!, 'CRM opportunity ID')} style={chipButton}>Copy Opportunity ID</button> : null}
+                  {/* CRM Sync status */}
+                  <div style={{ background: '#0b1422', border: '1px solid #1a2b40', borderRadius: 10, padding: '12px 16px' }}>
+                    <div style={{ fontSize: 10, letterSpacing: 1.3, color: '#4a5c6e', textTransform: 'uppercase', fontWeight: 600, marginBottom: 10 }}>CRM Sync</div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                      {/* Overall status row */}
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '7px 10px', background: '#070e1b', borderRadius: 7, border: '1px solid #111d2e' }}>
+                        <span style={{ fontSize: 12, color: '#6f84a3' }}>Status</span>
+                        <span style={pill(selectedLead.crmStatus === 'synced' ? 'green' : selectedLead.crmStatus === 'ready-to-sync' ? 'blue' : 'neutral')}>
+                          {selectedLead.crmStatus === 'synced' ? '✓ Synced' : selectedLead.crmStatus === 'ready-to-sync' ? 'CRM ready' : 'Not sent'}
+                        </span>
+                      </div>
+                      {/* Contact ID row */}
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '7px 10px', background: '#070e1b', borderRadius: 7, border: '1px solid #111d2e' }}>
+                        <span style={{ fontSize: 12, color: '#6f84a3' }}>Contact ID</span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          {selectedLead.crmContactId
+                            ? <><code style={{ fontSize: 11.5, color: '#9fb0c9', background: '#0d1726', padding: '2px 7px', borderRadius: 4 }}>{selectedLead.crmContactId}</code>
+                              <button onClick={() => void copyValue(selectedLead.crmContactId!, 'CRM contact ID')} style={{ ...chipButton, padding: '2px 8px', fontSize: 11 }}>copy</button></>
+                            : <span style={{ fontSize: 11.5, color: '#2f3c50' }}>—</span>}
+                        </div>
+                      </div>
+                      {/* Opportunity ID row */}
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '7px 10px', background: '#070e1b', borderRadius: 7, border: '1px solid #111d2e' }}>
+                        <span style={{ fontSize: 12, color: '#6f84a3' }}>Opportunity ID</span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          {selectedLead.crmOpportunityId
+                            ? <><code style={{ fontSize: 11.5, color: '#9fb0c9', background: '#0d1726', padding: '2px 7px', borderRadius: 4 }}>{selectedLead.crmOpportunityId}</code>
+                              <button onClick={() => void copyValue(selectedLead.crmOpportunityId!, 'CRM opportunity ID')} style={{ ...chipButton, padding: '2px 8px', fontSize: 11 }}>copy</button></>
+                            : <span style={{ fontSize: 11.5, color: '#2f3c50' }}>—</span>}
+                        </div>
+                      </div>
                     </div>
                   </div>
 
                   {/* Notes */}
-                  <div style={{ background: '#0d1726', border: '1px solid #1b2b45', borderRadius: 12, padding: 16 }}>
-                    <div style={{ fontSize: 10, letterSpacing: 1.5, color: '#6f84a3', textTransform: 'uppercase', fontWeight: 600, marginBottom: 8 }}>Notes</div>
+                  <div style={{ background: '#0b1422', border: '1px solid #1a2b40', borderRadius: 10, padding: '12px 16px' }}>
+                    <div style={{ fontSize: 10, letterSpacing: 1.3, color: '#4a5c6e', textTransform: 'uppercase', fontWeight: 600, marginBottom: 7 }}>Notes</div>
                     <textarea
                       value={selectedLead.notes}
                       onChange={(e) => updateLead(selectedLead.id, { notes: e.target.value })}
-                      style={{ ...inputStyle, width: '100%', minHeight: 80, resize: 'vertical', fontSize: 13 }}
+                      style={{ ...inputStyle, width: '100%', minHeight: 72, resize: 'vertical', fontSize: 12.5, padding: '9px 11px', background: '#070e1b', border: '1px solid #111d2e' }}
                     />
                   </div>
 
                   {/* Actions */}
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', paddingBottom: 4 }}>
                     <button onClick={() => generateAI(selectedLead)} disabled={aiBusy} style={primaryButton}>
-                      {aiBusy ? 'Generating…' : 'Generate Script + Pitch'}
+                      {aiBusy ? 'Generating…' : '⚡ Generate Script + Pitch'}
                     </button>
                     <button onClick={() => markContacted(selectedLead)} style={secondaryButton}>Mark Contacted</button>
                     {selectedLead.crmStatus !== 'synced' ? <button onClick={() => markSyncedToCrm(selectedLead)} style={secondaryButton}>Sync to CRM</button> : null}
                     {!selectedLead.socialsScraped && selectedLead.website !== 'Not listed' ? <button onClick={() => scrapeSocials(selectedLead)} style={secondaryButton}>Find Socials</button> : null}
-                    <a href={selectedLead.apolloSearch} target="_blank" rel="noreferrer" style={linkButton}>Apollo</a>
+                    <a href={selectedLead.apolloSearch} target="_blank" rel="noreferrer" style={linkButton}>Apollo ↗</a>
                   </div>
                 </div>
 
-                {/* RIGHT */}
+                {/* ── RIGHT COLUMN ── */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  {/* Email preview */}
-                  <div style={{ background: '#0d1726', border: '1px solid #1b2b45', borderRadius: 12, padding: 18 }}>
-                    <div style={{ fontSize: 10, letterSpacing: 1.5, color: '#6f84a3', textTransform: 'uppercase', fontWeight: 600, marginBottom: 12 }}>Outreach Email</div>
-                    <div style={{ fontSize: 10, color: '#6f84a3', letterSpacing: 1, textTransform: 'uppercase' }}>Subject</div>
-                    <div style={{ color: '#eef4ff', fontSize: 15, fontWeight: 700, marginTop: 5 }}>{defaultEmail?.subject}</div>
-                    <div style={{ marginTop: 12, background: '#070e1b', border: '1px solid #1b2b45', borderRadius: 10, padding: 14, color: '#d9e5f7', fontSize: 13.5, lineHeight: 1.7, whiteSpace: 'pre-wrap', textAlign: 'left' }}>
-                      {defaultEmail?.body}
+
+                  {/* Email draft */}
+                  <div style={{ background: '#0b1422', border: '1px solid #1a2b40', borderRadius: 10, overflow: 'hidden' }}>
+                    {/* Email chrome header */}
+                    <div style={{ padding: '10px 14px', borderBottom: '1px solid #111d2e', background: '#070e1b', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <span style={{ fontSize: 10, letterSpacing: 1.3, color: '#4a5c6e', textTransform: 'uppercase', fontWeight: 600 }}>Outreach Email</span>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button onClick={() => { if (defaultEmail) { void navigator.clipboard.writeText(defaultEmail.body); showToast('Email copied.'); } }} style={{ ...chipButton, padding: '3px 10px', fontSize: 11 }}>Copy</button>
+                        <a href={`mailto:${selectedLead.ownerEmail}?subject=${encodeURIComponent(defaultEmail?.subject || '')}&body=${encodeURIComponent(defaultEmail?.body || '')}`} style={{ ...chipButton, textDecoration: 'none', padding: '3px 10px', fontSize: 11, display: 'inline-flex', alignItems: 'center' }}>Open in Mail ↗</a>
+                      </div>
                     </div>
-                    <div style={{ marginTop: 10, display: 'flex', gap: 8 }}>
-                      <button onClick={() => { if (defaultEmail) { void navigator.clipboard.writeText(defaultEmail.body); showToast('Email copied.'); } }} style={chipButton}>Copy</button>
-                      <a href={`mailto:${selectedLead.ownerEmail}?subject=${encodeURIComponent(defaultEmail?.subject || '')}&body=${encodeURIComponent(defaultEmail?.body || '')}`} style={linkButton}>Open in Mail</a>
+                    {/* Email meta rows */}
+                    <div style={{ borderBottom: '1px solid #0e1a2a' }}>
+                      {([
+                        ['To', selectedLead.ownerEmail || selectedLead.company || '—'],
+                        ['Subject', defaultEmail?.subject || '—'],
+                      ] as [string, string][]).map(([label, value]) => (
+                        <div key={label} style={{ display: 'flex', gap: 0, alignItems: 'baseline', padding: '7px 14px', borderBottom: '1px solid #0e1a2a' }}>
+                          <span style={{ fontSize: 11, color: '#2f3c50', fontWeight: 600, width: 56, flexShrink: 0, textTransform: 'uppercase', letterSpacing: 0.8 }}>{label}</span>
+                          <span style={{ fontSize: label === 'Subject' ? 13 : 12.5, color: label === 'Subject' ? '#ddeeff' : '#7a95b8', fontWeight: label === 'Subject' ? 600 : 400 }}>{value}</span>
+                        </div>
+                      ))}
+                    </div>
+                    {/* Body */}
+                    <div style={{ padding: '13px 14px', fontSize: 13, color: '#b8cfe8', lineHeight: 1.75, whiteSpace: 'pre-wrap', fontFamily: "'Inter', system-ui, sans-serif", textAlign: 'left' }}>
+                      {defaultEmail?.body}
                     </div>
                   </div>
 
                   {/* AI Assets */}
-                  <div style={{ background: '#0d1726', border: '1px solid #1b2b45', borderRadius: 12, padding: 18 }}>
-                    <div style={{ fontSize: 10, letterSpacing: 1.5, color: '#6f84a3', textTransform: 'uppercase', fontWeight: 600, marginBottom: 10 }}>AI Assets</div>
+                  <div style={{ background: '#0b1422', border: '1px solid #1a2b40', borderRadius: 10, padding: '14px' }}>
+                    <div style={{ fontSize: 10, letterSpacing: 1.3, color: '#4a5c6e', textTransform: 'uppercase', fontWeight: 600, marginBottom: 10 }}>AI Assets</div>
                     {!displayedScript ? (
-                      <div>
-                        <div style={{ fontSize: 13, color: '#6f84a3' }}>No script generated yet.</div>
-                        <div style={{ fontSize: 12, color: '#4a5c6e', marginTop: 4, lineHeight: 1.6 }}>Click "Generate Script + Pitch" to get a tailored cold call script and outreach pitch for this lead.</div>
+                      <div style={{ border: '1px dashed #1a2b40', borderRadius: 8, padding: '20px 16px', textAlign: 'center' }}>
+                        <div style={{ fontSize: 22, marginBottom: 8, opacity: 0.35 }}>🤖</div>
+                        <div style={{ fontSize: 12.5, color: '#4a5c6e', fontWeight: 500 }}>No script generated yet</div>
+                        <div style={{ fontSize: 11.5, color: '#243044', marginTop: 5, lineHeight: 1.5 }}>Hit <strong style={{ color: '#4a6a9f' }}>Generate Script + Pitch</strong> to build a cold call script and outreach pitch for this lead.</div>
                       </div>
                     ) : (
-                      <>
-                        <div style={{ fontSize: 10, color: '#2f6df6', letterSpacing: 1.2, textTransform: 'uppercase', fontWeight: 600 }}>Cold Call Script</div>
-                        <pre style={{ whiteSpace: 'pre-wrap', margin: '8px 0 0', fontSize: 13, color: '#d0dff0', lineHeight: 1.7, fontFamily: "'Inter', system-ui, sans-serif" }}>{displayedScript}</pre>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                        <div>
+                          <div style={{ fontSize: 10, color: '#2f6df6', letterSpacing: 1.2, textTransform: 'uppercase', fontWeight: 700, marginBottom: 7 }}>Cold Call Script</div>
+                          <div style={{ background: '#070e1b', border: '1px solid #111d2e', borderRadius: 8, padding: '11px 13px' }}>
+                            <pre style={{ whiteSpace: 'pre-wrap', margin: 0, fontSize: 12.5, color: '#b8cfe8', lineHeight: 1.7, fontFamily: "'Inter', system-ui, sans-serif" }}>{displayedScript}</pre>
+                          </div>
+                        </div>
                         {displayedPitch ? (
-                          <>
-                            <div style={{ marginTop: 16, fontSize: 10, color: '#2f6df6', letterSpacing: 1.2, textTransform: 'uppercase', fontWeight: 600 }}>Pitch</div>
-                            <pre style={{ whiteSpace: 'pre-wrap', margin: '8px 0 0', fontSize: 13, color: '#d0dff0', lineHeight: 1.7, fontFamily: "'Inter', system-ui, sans-serif" }}>{displayedPitch}</pre>
-                          </>
+                          <div>
+                            <div style={{ fontSize: 10, color: '#2f6df6', letterSpacing: 1.2, textTransform: 'uppercase', fontWeight: 700, marginBottom: 7 }}>Pitch</div>
+                            <div style={{ background: '#070e1b', border: '1px solid #111d2e', borderRadius: 8, padding: '11px 13px' }}>
+                              <pre style={{ whiteSpace: 'pre-wrap', margin: 0, fontSize: 12.5, color: '#b8cfe8', lineHeight: 1.7, fontFamily: "'Inter', system-ui, sans-serif" }}>{displayedPitch}</pre>
+                            </div>
+                          </div>
                         ) : null}
-                      </>
+                      </div>
                     )}
                   </div>
 
                   {/* Activity timeline */}
-                  <div style={{ background: '#0d1726', border: '1px solid #1b2b45', borderRadius: 12, padding: 18 }}>
-                    <div style={{ fontSize: 10, letterSpacing: 1.5, color: '#6f84a3', textTransform: 'uppercase', fontWeight: 600, marginBottom: 12 }}>Lead Activity</div>
-                    <div style={{ display: 'flex', flexDirection: 'column' }}>
-                      {selectedLead.activityLog.length === 0 ? (
-                        <div style={{ fontSize: 13, color: '#6f84a3' }}>No activity yet.</div>
-                      ) : selectedLead.activityLog.map((entry, i) => (
-                        <div key={entry.id} style={{ display: 'grid', gridTemplateColumns: '16px 1fr', gap: 10, paddingBottom: i < selectedLead.activityLog.length - 1 ? 12 : 0 }}>
-                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', paddingTop: 4 }}>
-                            <div style={{ width: 7, height: 7, borderRadius: '50%', background: '#28466f', flexShrink: 0 }} />
-                            {i < selectedLead.activityLog.length - 1 ? <div style={{ width: 2, flex: 1, background: '#1b2b45', marginTop: 4 }} /> : null}
-                          </div>
-                          <div>
-                            <div style={{ fontSize: 13, color: '#d0dff0' }}>{entry.text}</div>
-                            <div style={{ fontSize: 11, color: '#6f84a3', marginTop: 3 }}>{new Date(entry.createdAt).toLocaleString()}</div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
+                  <div style={{ background: '#0b1422', border: '1px solid #1a2b40', borderRadius: 10, padding: '14px' }}>
+                    <div style={{ fontSize: 10, letterSpacing: 1.3, color: '#4a5c6e', textTransform: 'uppercase', fontWeight: 600, marginBottom: 12 }}>Activity</div>
+                    {selectedLead.activityLog.length === 0 ? (
+                      <div style={{ fontSize: 12, color: '#243044', fontStyle: 'italic' }}>No activity recorded yet.</div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column' }}>
+                        {selectedLead.activityLog.map((entry, i) => {
+                          const dotColor = entry.type === 'synced' ? '#16c784' : entry.type === 'contacted' ? '#2f6df6' : entry.type === 'prep_generated' ? '#9b59b6' : '#28466f';
+                          return (
+                            <div key={entry.id} style={{ display: 'grid', gridTemplateColumns: '14px 1fr', gap: '0 10px', paddingBottom: i < selectedLead.activityLog.length - 1 ? 11 : 0 }}>
+                              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', paddingTop: 3 }}>
+                                <div style={{ width: 8, height: 8, borderRadius: '50%', background: dotColor, flexShrink: 0, boxShadow: `0 0 5px ${dotColor}60` }} />
+                                {i < selectedLead.activityLog.length - 1 ? <div style={{ width: 1, flex: 1, background: '#111d2e', marginTop: 3 }} /> : null}
+                              </div>
+                              <div style={{ paddingBottom: i < selectedLead.activityLog.length - 1 ? 2 : 0 }}>
+                                <div style={{ fontSize: 12.5, color: '#9fb0c9', lineHeight: 1.4 }}>{entry.text}</div>
+                                <div style={{ fontSize: 10.5, color: '#2f3c50', marginTop: 2 }}>{new Date(entry.createdAt).toLocaleString()}</div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 </div>
+
               </div>
             )}
           </div>
