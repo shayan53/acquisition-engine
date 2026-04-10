@@ -143,6 +143,45 @@ function lastName(name: string) {
   return parts.length > 1 ? parts.slice(1).join(' ') : '';
 }
 
+function compactJson(value: unknown) {
+  if (!value) return '';
+  try {
+    return JSON.stringify(value, null, 2);
+  } catch {
+    return String(value);
+  }
+}
+
+function leadIntelligenceNotes(lead: Record<string, unknown>) {
+  const selectedSequenceAngle = lead.selectedSequenceAngle as Record<string, unknown> | undefined;
+  const primaryProfitLeak = lead.primaryProfitLeak as Record<string, unknown> | undefined;
+  const websiteAudit = lead.websiteAudit as Record<string, unknown> | undefined;
+  const businessResearchBrief = lead.businessResearchBrief as Record<string, unknown> | undefined;
+
+  return [
+    lead.prepSummary ? `Prep summary: ${String(lead.prepSummary)}` : '',
+    selectedSequenceAngle?.oneLine
+      ? `Selected sequence angle: ${String(selectedSequenceAngle.oneLine)}`
+      : lead.outreachAngle
+        ? `Outreach angle: ${String(lead.outreachAngle)}`
+        : '',
+    primaryProfitLeak?.label
+      ? `Primary profit leak: ${String(primaryProfitLeak.label)}\nEvidence: ${String(primaryProfitLeak.evidence || '')}\nFirst question: ${String(primaryProfitLeak.firstQuestion || '')}`
+      : '',
+    websiteAudit?.score
+      ? `Website audit: ${String(websiteAudit.score)}/100\n${String(websiteAudit.summary || '')}`
+      : '',
+    businessResearchBrief?.overview
+      ? `Business research brief:\n${String(businessResearchBrief.overview)}\nBest first question: ${String(businessResearchBrief.bestFirstQuestion || '')}\nSuggested next step: ${String(businessResearchBrief.suggestedNextStep || '')}`
+      : '',
+    lead.pageSummary ? `Website summary: ${String(lead.pageSummary)}` : '',
+    lead.websiteAudit ? `Website audit JSON:\n${compactJson(lead.websiteAudit)}` : '',
+    lead.profitLeakSignals ? `Profit leak signals JSON:\n${compactJson(lead.profitLeakSignals)}` : '',
+    lead.selectedSequenceAngle ? `Selected sequence angle JSON:\n${compactJson(lead.selectedSequenceAngle)}` : '',
+    lead.businessResearchBrief ? `Business research brief JSON:\n${compactJson(lead.businessResearchBrief)}` : '',
+  ].filter(Boolean).join('\n\n');
+}
+
 async function findExistingContact(lead: Record<string, unknown>) {
   const email = String(lead.ownerEmail || '').trim();
   const company = String(lead.company || '').trim();
@@ -188,11 +227,7 @@ async function upsertContact(lead: Record<string, unknown>) {
     website: lead.website && lead.website !== 'Not listed' ? lead.website : null,
     address: lead.address || null,
     source: 'acquisition-engine',
-    notes: [
-      lead.prepSummary ? `Prep summary: ${String(lead.prepSummary)}` : '',
-      lead.outreachAngle ? `Outreach angle: ${String(lead.outreachAngle)}` : '',
-      lead.pageSummary ? `Website summary: ${String(lead.pageSummary)}` : '',
-    ].filter(Boolean).join('\n\n'),
+    notes: leadIntelligenceNotes(lead),
   };
 
   if (existing?.id) {
@@ -254,8 +289,7 @@ async function createOpportunity(contactId: string, lead: Record<string, unknown
       status: 'open',
       source: 'acquisition-engine',
       notes: [
-        lead.prepSummary ? `Prep summary: ${String(lead.prepSummary)}` : '',
-        lead.outreachAngle ? `Outreach angle: ${String(lead.outreachAngle)}` : '',
+        leadIntelligenceNotes(lead),
         lead.callScript ? `Call script:\n${String(lead.callScript)}` : '',
         lead.pitch ? `Pitch:\n${String(lead.pitch)}` : '',
       ].filter(Boolean).join('\n\n'),

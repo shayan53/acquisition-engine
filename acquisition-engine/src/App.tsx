@@ -9,9 +9,65 @@ type CrmStatus = 'not-sent' | 'ready-to-sync' | 'synced';
 
 type ActivityEntry = {
   id: string;
-  type: 'created' | 'search_run' | 'enriched' | 'prep_generated' | 'contacted' | 'synced';
+  type: 'created' | 'search_run' | 'enriched' | 'prep_generated' | 'contacted' | 'synced' | 'website_audit' | 'profit_leak' | 'sequence_angles' | 'research_brief';
   text: string;
   createdAt: string;
+};
+
+type WebsiteAuditFinding = {
+  category: string;
+  label: string;
+  evidence: string;
+  severity: 'low' | 'medium' | 'high';
+  confidence: number;
+};
+
+type WebsiteAuditSnapshot = {
+  score: number;
+  summary: string;
+  findings: WebsiteAuditFinding[];
+  leadCaptureScore: number;
+  ctaClarityScore: number;
+  trustSignalScore: number;
+  bookingFrictionScore: number;
+  bestFix: string;
+  firstQuestion: string;
+  generatedAt: string;
+};
+
+type ProfitLeakSignal = {
+  type: string;
+  label: string;
+  evidence: string;
+  businessImpact: string;
+  severity: 'low' | 'medium' | 'high';
+  confidence: number;
+  firstQuestion: string;
+  outreachAngle: string;
+  generatedAt?: string;
+};
+
+type SequenceAngle = {
+  key: string;
+  title: string;
+  oneLine: string;
+  whyThisFits: string;
+  opener: string;
+  firstQuestion: string;
+  confidence: number;
+  generatedAt?: string;
+};
+
+type BusinessResearchBrief = {
+  overview: string;
+  businessModel: string;
+  likelyConstraints: string[];
+  whyContactNow: string;
+  bestFirstQuestion: string;
+  callPrepNotes: string[];
+  suggestedNextStep: string;
+  confidence: number;
+  generatedAt: string;
 };
 
 type SavedSearch = {
@@ -87,6 +143,15 @@ type Lead = {
   crmStatus: CrmStatus;
   prepSummary: string;
   outreachAngle: string;
+  websiteAudit?: WebsiteAuditSnapshot;
+  websiteAuditScore?: number;
+  profitLeakSignals?: ProfitLeakSignal[];
+  primaryProfitLeak?: ProfitLeakSignal;
+  profitLeakConfidence?: number;
+  sequenceAngles?: SequenceAngle[];
+  selectedSequenceAngle?: SequenceAngle;
+  selectedSequenceAngleKey?: string;
+  businessResearchBrief?: BusinessResearchBrief;
   callScript?: string;
   pitch?: string;
   crmContactId?: string;
@@ -239,6 +304,7 @@ function App() {
   const [queueFilter, setQueueFilter] = useState<'all' | 'ready' | 'contacted'>('all');
   const [toast, setToast] = useState<{ tone: ToastTone; message: string } | null>(null);
   const [aiBusy, setAiBusy] = useState(false);
+  const [intelBusy, setIntelBusy] = useState<string | null>(null);
   const [aiScript, setAiScript] = useState('');
   const [aiPitch, setAiPitch] = useState('');
   const [backendReady, setBackendReady] = useState(false);
@@ -301,6 +367,33 @@ function App() {
     } catch {
       showToast(`Could not copy ${label.toLowerCase()}.`, 'warn');
     }
+  }
+
+  function parseGeneratedAt(value?: string) {
+    const date = value ? new Date(value) : null;
+    return date && !Number.isNaN(date.getTime()) ? date : null;
+  }
+
+  function latestIntelDate(lead: Lead) {
+    const dates = [
+      parseGeneratedAt(lead.websiteAudit?.generatedAt),
+      parseGeneratedAt(lead.primaryProfitLeak?.generatedAt),
+      parseGeneratedAt(lead.selectedSequenceAngle?.generatedAt),
+      parseGeneratedAt(lead.businessResearchBrief?.generatedAt),
+    ].filter(Boolean) as Date[];
+    if (!dates.length) return null;
+    return new Date(Math.max(...dates.map((date) => date.getTime())));
+  }
+
+  function needsIntelRefresh(lead: Lead) {
+    const latest = latestIntelDate(lead);
+    if (!latest) return true;
+    return (Date.now() - latest.getTime()) / 86400000 > 30;
+  }
+
+  function intelRefreshMessage(lead: Lead) {
+    if (!latestIntelDate(lead)) return `${lead.company} has no saved sales intelligence yet. Sync anyway?`;
+    return `${lead.company}'s sales intelligence is over 30 days old or missing generated dates. Sync anyway?`;
   }
 
   function mergeLeads(incoming: Lead[]) {
@@ -632,6 +725,10 @@ Format:
   }
 
   function markSyncedToCrm(lead: Lead) {
+    if (needsIntelRefresh(lead) && !window.confirm(intelRefreshMessage(lead))) {
+      showToast('Sync paused. Refresh intelligence first.', 'warn');
+      return;
+    }
     if (backendReady) {
       void apiPost<{ lead: Lead | null; crmContactId?: string; crmOpportunityId?: string }>(`/api/leads/${lead.id}/sync-crm`, {
         createOpportunity: true,
@@ -670,6 +767,10 @@ Format:
     for (const id of Array.from(selectedLeadIds)) {
       const lead = leads.find((l) => l.id === id);
       if (!lead || lead.crmStatus === 'synced') continue;
+      if (needsIntelRefresh(lead) && !window.confirm(intelRefreshMessage(lead))) {
+        failed++;
+        continue;
+      }
       try {
         const result = await apiPost<{ lead: Lead | null }>(`/api/leads/${id}/sync-crm`, { createOpportunity: true });
         if (result.lead) {
@@ -756,6 +857,92 @@ PITCH:
     } finally {
       setAiBusy(false);
     }
+  }
+
+  async function runLeadIntelligence<T extends { lead: Lead | null }>(lead: Lead, endpoint: string, busyLabel: string, successMessage: string) {
+    if (!backendReady) {
+      showToast('Connect the backend before running sales intelligence.', 'warn');
+      setTab('settings');
+      return null;
+    }
+
+    setIntelBusy(busyLabel);
+    try {
+      const result = await apiPost<T>(`/api/leads/${lead.id}/${endpoint}`, {});
+      if (result.lead) {
+        setLeads((current) => current.map((item) => item.id === lead.id ? result.lead as Lead : item));
+        setSelectedLeadId(lead.id);
+      }
+      showToast(successMessage);
+      return result;
+    } catch (error: any) {
+      showToast(error?.message || 'Sales intelligence failed.', 'warn');
+      return null;
+    } finally {
+      setIntelBusy(null);
+    }
+  }
+
+  function runWebsiteAudit(lead: Lead) {
+    return runLeadIntelligence<{ lead: Lead | null; websiteAudit: WebsiteAuditSnapshot }>(
+      lead,
+      'audit-website',
+      'website-audit',
+      'Website audit saved.',
+    );
+  }
+
+  function runProfitLeakSignals(lead: Lead) {
+    return runLeadIntelligence<{ lead: Lead | null; primaryProfitLeak: ProfitLeakSignal; profitLeakSignals: ProfitLeakSignal[] }>(
+      lead,
+      'profit-leak-signals',
+      'profit-leak',
+      'Profit leak signals saved.',
+    );
+  }
+
+  function runSequenceAngles(lead: Lead) {
+    return runLeadIntelligence<{ lead: Lead | null; sequenceAngles: SequenceAngle[]; selectedSequenceAngle: SequenceAngle }>(
+      lead,
+      'sequence-angles',
+      'sequence-angles',
+      'Sequence angles generated.',
+    );
+  }
+
+  function runResearchBrief(lead: Lead) {
+    return runLeadIntelligence<{ lead: Lead | null; businessResearchBrief: BusinessResearchBrief }>(
+      lead,
+      'research-brief',
+      'research-brief',
+      'Research brief saved.',
+    );
+  }
+
+  async function selectSequenceAngle(lead: Lead, angle: SequenceAngle) {
+    const patch = {
+      selectedSequenceAngle: angle,
+      selectedSequenceAngleKey: angle.key,
+      outreachAngle: angle.oneLine,
+    };
+
+    if (backendReady) {
+      try {
+        const result = await apiPatch<{ lead: Lead | null }>(`/api/leads/${lead.id}/selected-angle`, {
+          selectedSequenceAngleKey: angle.key,
+        });
+        if (result.lead) {
+          setLeads((current) => current.map((item) => item.id === lead.id ? result.lead as Lead : item));
+        }
+        showToast('Sequence angle selected.');
+        return;
+      } catch (error: any) {
+        showToast(error?.message || 'Could not save selected angle.', 'warn');
+      }
+    }
+
+    updateLead(lead.id, patch);
+    showToast('Sequence angle selected locally.');
   }
 
   const dashboardStats = useMemo(() => ({
@@ -1120,8 +1307,18 @@ PITCH:
                       </div>
 
                       {/* Angle */}
-                      <div style={{ fontSize: 11.5, color: '#6a8aaa', paddingRight: 8, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', lineHeight: 1.5 }}>
-                        {lead.outreachAngle || <span style={{ color: '#1e2d3f', fontStyle: 'italic' }}>No angle — run prep to generate</span>}
+                      <div style={{ paddingRight: 8, minWidth: 0 }}>
+                        <div style={{ fontSize: 11.5, color: '#6a8aaa', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', lineHeight: 1.5 }}>
+                          {lead.selectedSequenceAngle?.oneLine || lead.primaryProfitLeak?.outreachAngle || lead.outreachAngle || <span style={{ color: '#1e2d3f', fontStyle: 'italic' }}>No angle — run prep to generate</span>}
+                        </div>
+                        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 4 }}>
+                          {lead.websiteAudit ? (
+                            <span style={pill(lead.websiteAudit.score >= 75 ? 'green' : lead.websiteAudit.score >= 55 ? 'amber' : 'red')}>audit {lead.websiteAudit.score}</span>
+                          ) : null}
+                          {lead.primaryProfitLeak ? (
+                            <span style={pill('neutral')}>{lead.primaryProfitLeak.label}</span>
+                          ) : null}
+                        </div>
                       </div>
 
                       {/* Stage + CRM pills */}
@@ -1416,10 +1613,172 @@ PITCH:
                     </div>
                   </div>
 
+                  {/* Website audit */}
+                  <div style={{ background: '#0b1422', border: '1px solid #1a2b40', borderRadius: 10, padding: '12px 16px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+                      <div style={{ fontSize: 10, letterSpacing: 1.3, color: '#4a5c6e', textTransform: 'uppercase', fontWeight: 600 }}>Website Audit Snapshot</div>
+                      <button
+                        onClick={() => void runWebsiteAudit(selectedLead)}
+                        disabled={intelBusy === 'website-audit' || selectedLead.website === 'Not listed'}
+                        style={{ ...chipButton, padding: '3px 10px', fontSize: 11 }}
+                      >
+                        {intelBusy === 'website-audit' ? 'Auditing…' : selectedLead.website === 'Not listed' ? 'No website' : selectedLead.websiteAudit ? 'Refresh audit' : 'Run audit'}
+                      </button>
+                    </div>
+                    {selectedLead.websiteAudit ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <span style={pill(selectedLead.websiteAudit.score >= 75 ? 'green' : selectedLead.websiteAudit.score >= 55 ? 'amber' : 'red')}>
+                            {selectedLead.websiteAudit.score}/100
+                          </span>
+                          <span style={{ fontSize: 12.5, color: '#9fb0c9', lineHeight: 1.55 }}>{selectedLead.websiteAudit.summary}</span>
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 6 }}>
+                          {selectedLead.websiteAudit.findings.slice(0, 4).map((finding) => (
+                            <div key={`${finding.category}-${finding.label}`} style={{ background: '#070e1b', border: '1px solid #111d2e', borderRadius: 8, padding: '8px 10px' }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginBottom: 4 }}>
+                                <span style={{ fontSize: 12, color: '#c8d8ee', fontWeight: 700 }}>{finding.label}</span>
+                                <span style={pill(finding.severity === 'high' ? 'red' : finding.severity === 'medium' ? 'amber' : 'neutral')}>{finding.severity}</span>
+                              </div>
+                              <div style={{ fontSize: 11.5, color: '#6a8aaa', lineHeight: 1.45 }}>{finding.evidence}</div>
+                            </div>
+                          ))}
+                        </div>
+                        <div style={{ fontSize: 12, color: '#6f84a3', lineHeight: 1.55 }}>
+                          <strong style={{ color: '#9fb0c9' }}>Best fix:</strong> {selectedLead.websiteAudit.bestFix}
+                        </div>
+                        <div style={{ fontSize: 12, color: '#6f84a3', lineHeight: 1.55 }}>
+                          <strong style={{ color: '#9fb0c9' }}>First question:</strong> {selectedLead.websiteAudit.firstQuestion}
+                        </div>
+                      </div>
+                    ) : (
+                      <div style={{ fontSize: 12.5, color: '#4a5c6e', lineHeight: 1.6 }}>
+                        Run a website audit to spot conversion friction, trust gaps, and lead capture issues before outreach.
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Profit leak signals */}
+                  <div style={{ background: '#0b1422', border: '1px solid #1a2b40', borderRadius: 10, padding: '12px 16px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+                      <div style={{ fontSize: 10, letterSpacing: 1.3, color: '#4a5c6e', textTransform: 'uppercase', fontWeight: 600 }}>Profit Leak Signals</div>
+                      <button
+                        onClick={() => void runProfitLeakSignals(selectedLead)}
+                        disabled={intelBusy === 'profit-leak'}
+                        style={{ ...chipButton, padding: '3px 10px', fontSize: 11 }}
+                      >
+                        {intelBusy === 'profit-leak' ? 'Finding…' : selectedLead.primaryProfitLeak ? 'Refresh signals' : 'Find signals'}
+                      </button>
+                    </div>
+                    {selectedLead.primaryProfitLeak ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        <div style={{ background: '#071530', border: '1px solid #1e3a5f', borderRadius: 8, padding: '10px 12px' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginBottom: 5 }}>
+                            <span style={{ fontSize: 13, color: '#ddeeff', fontWeight: 700 }}>{selectedLead.primaryProfitLeak.label}</span>
+                            <span style={pill(selectedLead.primaryProfitLeak.severity === 'high' ? 'red' : selectedLead.primaryProfitLeak.severity === 'medium' ? 'amber' : 'neutral')}>{selectedLead.primaryProfitLeak.severity}</span>
+                          </div>
+                          <div style={{ fontSize: 12.5, color: '#9fb0c9', lineHeight: 1.55 }}>{selectedLead.primaryProfitLeak.businessImpact}</div>
+                          <div style={{ fontSize: 11.5, color: '#6a8aaa', lineHeight: 1.5, marginTop: 6 }}>{selectedLead.primaryProfitLeak.evidence}</div>
+                        </div>
+                        <div style={{ fontSize: 12, color: '#6f84a3', lineHeight: 1.55 }}>
+                          <strong style={{ color: '#9fb0c9' }}>First question:</strong> {selectedLead.primaryProfitLeak.firstQuestion}
+                        </div>
+                        {selectedLead.profitLeakSignals && selectedLead.profitLeakSignals.length > 1 ? (
+                          <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                            {selectedLead.profitLeakSignals.slice(1).map((item) => (
+                              <span key={`${item.type}-${item.label}`} style={pill('neutral')}>{item.label}</span>
+                            ))}
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : (
+                      <div style={{ fontSize: 12.5, color: '#4a5c6e', lineHeight: 1.6 }}>
+                        Generate signals after enrichment or website audit for a sharper read. A basic signal can still be created from industry, revenue band, reviews, and website status.
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Sequence angles */}
+                  <div style={{ background: '#0b1422', border: '1px solid #1a2b40', borderRadius: 10, padding: '12px 16px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+                      <div style={{ fontSize: 10, letterSpacing: 1.3, color: '#4a5c6e', textTransform: 'uppercase', fontWeight: 600 }}>Sequence Angle Generator</div>
+                      <button
+                        onClick={() => void runSequenceAngles(selectedLead)}
+                        disabled={intelBusy === 'sequence-angles'}
+                        style={{ ...chipButton, padding: '3px 10px', fontSize: 11 }}
+                      >
+                        {intelBusy === 'sequence-angles' ? 'Generating…' : selectedLead.sequenceAngles?.length ? 'Refresh angles' : 'Generate angles'}
+                      </button>
+                    </div>
+                    {selectedLead.sequenceAngles?.length ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                        {selectedLead.sequenceAngles.map((angle) => {
+                          const isSelected = selectedLead.selectedSequenceAngleKey === angle.key || selectedLead.selectedSequenceAngle?.key === angle.key;
+                          return (
+                            <div key={angle.key} style={{ background: isSelected ? '#071530' : '#070e1b', border: `1px solid ${isSelected ? '#1e3a5f' : '#111d2e'}`, borderRadius: 8, padding: '9px 11px' }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'center', marginBottom: 5 }}>
+                                <span style={{ fontSize: 12.5, color: '#ddeeff', fontWeight: 700 }}>{angle.title}</span>
+                                <button onClick={() => void selectSequenceAngle(selectedLead, angle)} style={{ ...chipButton, padding: '2px 8px', fontSize: 10.5 }}>
+                                  {isSelected ? 'Selected' : 'Use'}
+                                </button>
+                              </div>
+                              <div style={{ fontSize: 12, color: '#9fb0c9', lineHeight: 1.5 }}>{angle.oneLine}</div>
+                              <div style={{ fontSize: 11.5, color: '#536d8c', lineHeight: 1.45, marginTop: 5 }}>{angle.whyThisFits}</div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div style={{ fontSize: 12.5, color: '#4a5c6e', lineHeight: 1.6 }}>
+                        Generate a few founder-to-founder outreach angles, then choose the one that should drive the sequence and CRM sync.
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Research brief */}
+                  <div style={{ background: '#0b1422', border: '1px solid #1a2b40', borderRadius: 10, padding: '12px 16px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+                      <div style={{ fontSize: 10, letterSpacing: 1.3, color: '#4a5c6e', textTransform: 'uppercase', fontWeight: 600 }}>Business Research Brief</div>
+                      <button
+                        onClick={() => void runResearchBrief(selectedLead)}
+                        disabled={intelBusy === 'research-brief'}
+                        style={{ ...chipButton, padding: '3px 10px', fontSize: 11 }}
+                      >
+                        {intelBusy === 'research-brief' ? 'Writing…' : selectedLead.businessResearchBrief ? 'Refresh brief' : 'Generate brief'}
+                      </button>
+                    </div>
+                    {selectedLead.businessResearchBrief ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        <div style={{ fontSize: 12.5, color: '#b0c4de', lineHeight: 1.6 }}>{selectedLead.businessResearchBrief.overview}</div>
+                        <div style={{ background: '#070e1b', border: '1px solid #111d2e', borderRadius: 8, padding: '9px 11px' }}>
+                          <div style={{ fontSize: 10, color: '#2f6df6', letterSpacing: 1.1, textTransform: 'uppercase', fontWeight: 700, marginBottom: 5 }}>Best First Question</div>
+                          <div style={{ fontSize: 12.5, color: '#c8d8ee', lineHeight: 1.5 }}>{selectedLead.businessResearchBrief.bestFirstQuestion}</div>
+                        </div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          {selectedLead.businessResearchBrief.callPrepNotes.slice(0, 3).map((note) => (
+                            <div key={note} style={{ fontSize: 11.5, color: '#6a8aaa', lineHeight: 1.45 }}>• {note}</div>
+                          ))}
+                        </div>
+                        <div style={{ fontSize: 12, color: '#6f84a3', lineHeight: 1.55 }}>
+                          <strong style={{ color: '#9fb0c9' }}>Next step:</strong> {selectedLead.businessResearchBrief.suggestedNextStep}
+                        </div>
+                      </div>
+                    ) : (
+                      <div style={{ fontSize: 12.5, color: '#4a5c6e', lineHeight: 1.6 }}>
+                        Generate a concise research brief once enrichment, signals, or a selected angle exists. If data is thin, it will be framed as assumption-based.
+                      </div>
+                    )}
+                  </div>
+
                   {/* CRM Sync status */}
                   <div style={{ background: '#0b1422', border: '1px solid #1a2b40', borderRadius: 10, padding: '12px 16px' }}>
                     <div style={{ fontSize: 10, letterSpacing: 1.3, color: '#4a5c6e', textTransform: 'uppercase', fontWeight: 600, marginBottom: 10 }}>CRM Sync</div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                      {needsIntelRefresh(selectedLead) && selectedLead.crmStatus !== 'synced' ? (
+                        <div style={{ padding: '8px 10px', background: '#2f2410', border: '1px solid #6b4b18', borderRadius: 7, color: '#ffcc66', fontSize: 11.5, lineHeight: 1.45 }}>
+                          Refresh intelligence before syncing if this lead will drive a new sequence or call. You can still sync, but the CRM will label this as stale or assumption-based.
+                        </div>
+                      ) : null}
                       {/* Overall status row */}
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '7px 10px', background: '#070e1b', borderRadius: 7, border: '1px solid #111d2e' }}>
                         <span style={{ fontSize: 12, color: '#6f84a3' }}>Status</span>

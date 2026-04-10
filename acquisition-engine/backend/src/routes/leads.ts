@@ -3,7 +3,11 @@ import { uid } from '../lib/ids.js';
 import { enqueue } from '../workers/queue.js';
 import { bulkUpsertLeads, getLead, listLeads, updateLead } from '../repositories/lead-repository.js';
 import { generateLeadPrep } from '../services/anthropic.js';
+import { generateBusinessResearchBrief } from '../services/business-research-brief.js';
 import { enrichLeadFromWebsite } from '../services/lead-enrichment.js';
+import { generateProfitLeakSignals } from '../services/profit-leak-signals.js';
+import { generateSequenceAngles } from '../services/sequence-angles.js';
+import { generateWebsiteAudit } from '../services/website-audit.js';
 import { getCrmSyncDiagnostics, syncLeadToCrm } from '../services/crm-sync.js';
 
 function buildPrepPrompt(lead: Record<string, unknown>) {
@@ -185,6 +189,422 @@ export async function leadRoutes(app: FastifyInstance) {
       lead: updatedLead,
       callScript: parsed.callScript,
       pitch: parsed.pitch,
+    };
+  });
+
+  app.post('/api/leads/:id/audit-website', async (request, reply) => {
+    const params = request.params as { id: string };
+    const lead = await getLead(params.id);
+    if (!lead) {
+      return reply.status(404).send({
+        ok: false,
+        error: 'Lead not found',
+      });
+    }
+
+    const record = lead as Record<string, unknown>;
+    const website = String(record.website || '');
+    if (!website || website === 'Not listed') {
+      return reply.status(400).send({
+        ok: false,
+        reason: 'missing_website',
+        message: 'No website is available for this lead yet.',
+      });
+    }
+
+    const websiteAudit = await generateWebsiteAudit(record);
+    const now = new Date().toISOString();
+    const existingActivity = Array.isArray(record.activityLog)
+      ? (record.activityLog as Array<Record<string, unknown>>)
+      : [];
+
+    const updatedLead = await updateLead(params.id, {
+      ...record,
+      websiteAudit,
+      websiteAuditScore: websiteAudit.score,
+      websiteAuditGeneratedAt: websiteAudit.generatedAt,
+      crmStatus: String(record.crmStatus || 'not-sent') === 'not-sent' ? 'ready-to-sync' : record.crmStatus,
+      updatedAt: now,
+      activityLog: [
+        {
+          id: uid('activity'),
+          type: 'website_audit',
+          text: `Generated website audit snapshot (${websiteAudit.score}/100).`,
+          createdAt: now,
+        },
+        ...existingActivity,
+      ].slice(0, 12),
+    });
+
+    return {
+      ok: true,
+      leadId: params.id,
+      lead: updatedLead,
+      websiteAudit,
+    };
+  });
+
+  app.post('/api/leads/:id/profit-leak-signals', async (request, reply) => {
+    const params = request.params as { id: string };
+    const lead = await getLead(params.id);
+    if (!lead) {
+      return reply.status(404).send({
+        ok: false,
+        error: 'Lead not found',
+      });
+    }
+
+    const record = lead as Record<string, unknown>;
+    const result = await generateProfitLeakSignals(record);
+    const now = new Date().toISOString();
+    const existingActivity = Array.isArray(record.activityLog)
+      ? (record.activityLog as Array<Record<string, unknown>>)
+      : [];
+
+    const updatedLead = await updateLead(params.id, {
+      ...record,
+      ...result,
+      outreachAngle: result.primaryProfitLeak?.outreachAngle || record.outreachAngle,
+      crmStatus: String(record.crmStatus || 'not-sent') === 'not-sent' ? 'ready-to-sync' : record.crmStatus,
+      updatedAt: now,
+      activityLog: [
+        {
+          id: uid('activity'),
+          type: 'profit_leak',
+          text: `Identified profit leak signal: ${result.primaryProfitLeak?.label || 'assumption-based opportunity'}.`,
+          createdAt: now,
+        },
+        ...existingActivity,
+      ].slice(0, 12),
+    });
+
+    return {
+      ok: true,
+      leadId: params.id,
+      lead: updatedLead,
+      ...result,
+    };
+  });
+
+  app.post('/api/leads/:id/sequence-angles', async (request, reply) => {
+    const params = request.params as { id: string };
+    const lead = await getLead(params.id);
+    if (!lead) {
+      return reply.status(404).send({
+        ok: false,
+        error: 'Lead not found',
+      });
+    }
+
+    const record = lead as Record<string, unknown>;
+    const result = await generateSequenceAngles(record);
+    const now = new Date().toISOString();
+    const existingActivity = Array.isArray(record.activityLog)
+      ? (record.activityLog as Array<Record<string, unknown>>)
+      : [];
+
+    const updatedLead = await updateLead(params.id, {
+      ...record,
+      ...result,
+      outreachAngle: result.selectedSequenceAngle?.oneLine || record.outreachAngle,
+      crmStatus: String(record.crmStatus || 'not-sent') === 'not-sent' ? 'ready-to-sync' : record.crmStatus,
+      updatedAt: now,
+      activityLog: [
+        {
+          id: uid('activity'),
+          type: 'sequence_angles',
+          text: `Generated sequence angle: ${result.selectedSequenceAngle?.title || 'recommended angle'}.`,
+          createdAt: now,
+        },
+        ...existingActivity,
+      ].slice(0, 12),
+    });
+
+    return {
+      ok: true,
+      leadId: params.id,
+      lead: updatedLead,
+      ...result,
+    };
+  });
+
+  app.patch('/api/leads/:id/selected-angle', async (request, reply) => {
+    const params = request.params as { id: string };
+    const body = request.body as { selectedSequenceAngleKey?: string };
+    const lead = await getLead(params.id);
+    if (!lead) {
+      return reply.status(404).send({
+        ok: false,
+        error: 'Lead not found',
+      });
+    }
+
+    const record = lead as Record<string, unknown>;
+    const sequenceAngles = Array.isArray(record.sequenceAngles)
+      ? (record.sequenceAngles as Array<Record<string, unknown>>)
+      : [];
+    const selectedSequenceAngle = sequenceAngles.find((angle) => String(angle.key) === body.selectedSequenceAngleKey) || sequenceAngles[0] || null;
+    const updatedLead = await updateLead(params.id, {
+      ...record,
+      selectedSequenceAngle,
+      selectedSequenceAngleKey: selectedSequenceAngle ? String(selectedSequenceAngle.key) : null,
+      outreachAngle: selectedSequenceAngle ? String(selectedSequenceAngle.oneLine || record.outreachAngle || '') : record.outreachAngle,
+    });
+
+    return {
+      ok: true,
+      leadId: params.id,
+      lead: updatedLead,
+      selectedSequenceAngle,
+    };
+  });
+
+  app.post('/api/leads/:id/research-brief', async (request, reply) => {
+    const params = request.params as { id: string };
+    const lead = await getLead(params.id);
+    if (!lead) {
+      return reply.status(404).send({
+        ok: false,
+        error: 'Lead not found',
+      });
+    }
+
+    const record = lead as Record<string, unknown>;
+    const businessResearchBrief = await generateBusinessResearchBrief(record);
+    const now = new Date().toISOString();
+    const existingActivity = Array.isArray(record.activityLog)
+      ? (record.activityLog as Array<Record<string, unknown>>)
+      : [];
+
+    const updatedLead = await updateLead(params.id, {
+      ...record,
+      businessResearchBrief,
+      crmStatus: String(record.crmStatus || 'not-sent') === 'not-sent' ? 'ready-to-sync' : record.crmStatus,
+      updatedAt: now,
+      activityLog: [
+        {
+          id: uid('activity'),
+          type: 'research_brief',
+          text: 'Generated business research brief.',
+          createdAt: now,
+        },
+        ...existingActivity,
+      ].slice(0, 12),
+    });
+
+    return {
+      ok: true,
+      leadId: params.id,
+      lead: updatedLead,
+      businessResearchBrief,
+    };
+  });
+
+  app.post('/api/leads/:id/audit-website', async (request, reply) => {
+    const params = request.params as { id: string };
+    const lead = await getLead(params.id);
+    if (!lead) {
+      return reply.status(404).send({
+        ok: false,
+        error: 'Lead not found',
+      });
+    }
+
+    const record = lead as Record<string, unknown>;
+    const website = String(record.website || '');
+    if (!website || website === 'Not listed') {
+      return reply.status(400).send({
+        ok: false,
+        reason: 'missing_website',
+        message: 'No website is available for this lead yet.',
+      });
+    }
+
+    const websiteAudit = await generateWebsiteAudit(record);
+    const now = new Date().toISOString();
+    const existingActivity = Array.isArray(record.activityLog)
+      ? (record.activityLog as Array<Record<string, unknown>>)
+      : [];
+
+    const updatedLead = await updateLead(params.id, {
+      ...record,
+      websiteAudit,
+      websiteAuditScore: websiteAudit.score,
+      websiteAuditGeneratedAt: websiteAudit.generatedAt,
+      crmStatus: String(record.crmStatus || 'not-sent') === 'not-sent' ? 'ready-to-sync' : record.crmStatus,
+      updatedAt: now,
+      activityLog: [
+        {
+          id: uid('activity'),
+          type: 'website_audit',
+          text: `Generated website audit snapshot (${websiteAudit.score}/100).`,
+          createdAt: now,
+        },
+        ...existingActivity,
+      ].slice(0, 12),
+    });
+
+    return {
+      ok: true,
+      leadId: params.id,
+      lead: updatedLead,
+      websiteAudit,
+    };
+  });
+
+  app.post('/api/leads/:id/profit-leak-signals', async (request, reply) => {
+    const params = request.params as { id: string };
+    const lead = await getLead(params.id);
+    if (!lead) {
+      return reply.status(404).send({
+        ok: false,
+        error: 'Lead not found',
+      });
+    }
+
+    const record = lead as Record<string, unknown>;
+    const result = await generateProfitLeakSignals(record);
+    const now = new Date().toISOString();
+    const existingActivity = Array.isArray(record.activityLog)
+      ? (record.activityLog as Array<Record<string, unknown>>)
+      : [];
+
+    const updatedLead = await updateLead(params.id, {
+      ...record,
+      ...result,
+      outreachAngle: result.primaryProfitLeak?.outreachAngle || record.outreachAngle,
+      crmStatus: String(record.crmStatus || 'not-sent') === 'not-sent' ? 'ready-to-sync' : record.crmStatus,
+      updatedAt: now,
+      activityLog: [
+        {
+          id: uid('activity'),
+          type: 'profit_leak',
+          text: `Identified profit leak signal: ${result.primaryProfitLeak?.label || 'assumption-based opportunity'}.`,
+          createdAt: now,
+        },
+        ...existingActivity,
+      ].slice(0, 12),
+    });
+
+    return {
+      ok: true,
+      leadId: params.id,
+      lead: updatedLead,
+      ...result,
+    };
+  });
+
+  app.post('/api/leads/:id/sequence-angles', async (request, reply) => {
+    const params = request.params as { id: string };
+    const lead = await getLead(params.id);
+    if (!lead) {
+      return reply.status(404).send({
+        ok: false,
+        error: 'Lead not found',
+      });
+    }
+
+    const record = lead as Record<string, unknown>;
+    const result = await generateSequenceAngles(record);
+    const now = new Date().toISOString();
+    const existingActivity = Array.isArray(record.activityLog)
+      ? (record.activityLog as Array<Record<string, unknown>>)
+      : [];
+
+    const updatedLead = await updateLead(params.id, {
+      ...record,
+      ...result,
+      outreachAngle: result.selectedSequenceAngle?.oneLine || record.outreachAngle,
+      crmStatus: String(record.crmStatus || 'not-sent') === 'not-sent' ? 'ready-to-sync' : record.crmStatus,
+      updatedAt: now,
+      activityLog: [
+        {
+          id: uid('activity'),
+          type: 'sequence_angles',
+          text: `Generated sequence angle: ${result.selectedSequenceAngle?.title || 'recommended angle'}.`,
+          createdAt: now,
+        },
+        ...existingActivity,
+      ].slice(0, 12),
+    });
+
+    return {
+      ok: true,
+      leadId: params.id,
+      lead: updatedLead,
+      ...result,
+    };
+  });
+
+  app.patch('/api/leads/:id/selected-angle', async (request, reply) => {
+    const params = request.params as { id: string };
+    const body = request.body as { selectedSequenceAngleKey?: string };
+    const lead = await getLead(params.id);
+    if (!lead) {
+      return reply.status(404).send({
+        ok: false,
+        error: 'Lead not found',
+      });
+    }
+
+    const record = lead as Record<string, unknown>;
+    const sequenceAngles = Array.isArray(record.sequenceAngles)
+      ? (record.sequenceAngles as Array<Record<string, unknown>>)
+      : [];
+    const selectedSequenceAngle = sequenceAngles.find((angle) => String(angle.key) === body.selectedSequenceAngleKey) || sequenceAngles[0] || null;
+    const updatedLead = await updateLead(params.id, {
+      ...record,
+      selectedSequenceAngle,
+      selectedSequenceAngleKey: selectedSequenceAngle ? String(selectedSequenceAngle.key) : null,
+      outreachAngle: selectedSequenceAngle ? String(selectedSequenceAngle.oneLine || record.outreachAngle || '') : record.outreachAngle,
+    });
+
+    return {
+      ok: true,
+      leadId: params.id,
+      lead: updatedLead,
+      selectedSequenceAngle,
+    };
+  });
+
+  app.post('/api/leads/:id/research-brief', async (request, reply) => {
+    const params = request.params as { id: string };
+    const lead = await getLead(params.id);
+    if (!lead) {
+      return reply.status(404).send({
+        ok: false,
+        error: 'Lead not found',
+      });
+    }
+
+    const record = lead as Record<string, unknown>;
+    const businessResearchBrief = await generateBusinessResearchBrief(record);
+    const now = new Date().toISOString();
+    const existingActivity = Array.isArray(record.activityLog)
+      ? (record.activityLog as Array<Record<string, unknown>>)
+      : [];
+
+    const updatedLead = await updateLead(params.id, {
+      ...record,
+      businessResearchBrief,
+      crmStatus: String(record.crmStatus || 'not-sent') === 'not-sent' ? 'ready-to-sync' : record.crmStatus,
+      updatedAt: now,
+      activityLog: [
+        {
+          id: uid('activity'),
+          type: 'research_brief',
+          text: 'Generated business research brief.',
+          createdAt: now,
+        },
+        ...existingActivity,
+      ].slice(0, 12),
+    });
+
+    return {
+      ok: true,
+      leadId: params.id,
+      lead: updatedLead,
+      businessResearchBrief,
     };
   });
 
