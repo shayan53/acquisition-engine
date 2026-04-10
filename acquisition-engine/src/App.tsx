@@ -1566,57 +1566,94 @@ PITCH:
 
         {/* ── SETTINGS ────────────────────────────── */}
         {tab === 'settings' ? (
-          <div style={{ maxWidth: 800 }}>
-            <h2 style={{ margin: '0 0 20px', fontSize: 18, fontWeight: 700, color: '#eef4ff' }}>Settings</h2>
+          <div style={{ maxWidth: 740 }}>
+            <div style={{ marginBottom: 20 }}>
+              <h2 style={{ margin: '0 0 3px', fontSize: 18, fontWeight: 700, color: '#eef4ff' }}>Settings</h2>
+              <div style={{ fontSize: 12, color: '#2f3c50' }}>System configuration and diagnostics for Clarity Capital Acquisition Engine</div>
+            </div>
 
-            <div style={{ background: '#0d1726', border: '1px solid #1b2b45', borderRadius: 12, padding: 20, marginBottom: 12 }}>
-              <div style={{ fontSize: 13, fontWeight: 700, color: '#eef4ff', marginBottom: 14 }}>System Status</div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10 }}>
-                {[
+            {/* ── Backend Connection ── */}
+            <div style={{ background: '#0b1422', border: `1px solid ${backendReady ? '#1b3a2e' : '#3a2510'}`, borderRadius: 11, marginBottom: 10, overflow: 'hidden' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 16px', borderBottom: `1px solid ${backendReady ? '#122a22' : '#2e1c0c'}` }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+                  <span style={{ fontSize: 9, color: backendReady ? '#16c784' : '#f5a524' }}>●</span>
+                  <span style={{ fontSize: 13, fontWeight: 600, color: '#c8d8ee' }}>Backend Connection</span>
+                </div>
+                <span style={pill(backendReady ? 'green' : 'amber')}>{backendReady ? 'Connected' : 'Offline'}</span>
+              </div>
+              {!backendReady && (
+                <div style={{ padding: '10px 16px', fontSize: 12, color: '#9a6a3a', lineHeight: 1.6, background: '#1a1008' }}>
+                  Running in local fallback mode. Search and CRM sync require the backend to be reachable.
+                </div>
+              )}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 0 }}>
+                {([
                   ['Database', health?.services.db || (backendReady ? 'configured' : 'unknown')],
                   ['Redis', health?.services.redis || (backendReady ? 'missing' : 'unknown')],
                   ['Anthropic', health?.services.anthropic || (backendReady ? 'missing' : 'unknown')],
                   ['CRM', health?.services.crm || (backendReady ? 'missing' : 'unknown')],
-                ].map(([label, value]) => (
-                  <div key={label} style={{ background: '#080f1c', border: '1px solid #1b2b45', borderRadius: 8, padding: '12px 14px' }}>
-                    <div style={{ fontSize: 10, letterSpacing: 1.2, color: '#6f84a3', textTransform: 'uppercase', fontWeight: 600 }}>{label}</div>
-                    <div style={{ marginTop: 8 }}>
-                      <span style={pill(value === 'configured' ? 'green' : value === 'unknown' ? 'neutral' : 'amber')}>{value}</span>
-                    </div>
+                ] as [string, string][]).map(([label, value], idx, arr) => (
+                  <div key={label} style={{ padding: '12px 16px', borderRight: idx < arr.length - 1 ? '1px solid #111d2e' : 'none', borderTop: '1px solid #111d2e' }}>
+                    <div style={{ fontSize: 10, letterSpacing: 1.2, color: '#2f3c50', textTransform: 'uppercase', fontWeight: 600, marginBottom: 7 }}>{label}</div>
+                    <span style={pill(value === 'configured' ? 'green' : value === 'unknown' ? 'neutral' : value === 'missing' ? 'neutral' : 'green')}>{value}</span>
                   </div>
                 ))}
               </div>
-              <div style={{ marginTop: 12, fontSize: 12, color: backendReady ? '#16c784' : '#f5a524' }}>
-                {backendReady ? '● Backend connected' : '● Running in local fallback mode — search and sync require the backend'}
-              </div>
             </div>
 
-            <div style={{ background: '#0d1726', border: '1px solid #1b2b45', borderRadius: 12, padding: 20, marginBottom: 12 }}>
-              <div style={{ fontSize: 13, fontWeight: 700, color: '#eef4ff', marginBottom: 12 }}>CRM Sync Diagnostics</div>
-              <div style={{ fontSize: 13, color: '#9fb0c9', lineHeight: 1.6, marginBottom: 12 }}>
-                {health?.diagnostics?.crm?.message || (backendReady ? 'No CRM diagnostics available yet.' : 'Backend not connected.')}
+            {/* ── CRM Diagnostics ── */}
+            <div style={{ background: '#0b1422', border: '1px solid #1a2b40', borderRadius: 11, marginBottom: 10, overflow: 'hidden' }}>
+              <div style={{ padding: '12px 16px', borderBottom: '1px solid #111d2e', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <span style={{ fontSize: 13, fontWeight: 600, color: '#c8d8ee' }}>CRM Sync Diagnostics</span>
+                {health?.diagnostics?.crm && (
+                  <span style={pill(health.diagnostics.crm.canReachCrm ? 'green' : 'red')}>
+                    {health.diagnostics.crm.canReachCrm ? 'Reachable' : 'Unreachable'}
+                  </span>
+                )}
               </div>
-              {health?.diagnostics?.crm ? (
-                <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
-                  <span style={pill(health.diagnostics.crm.baseUrlConfigured ? 'blue' : 'neutral')}>base URL {health.diagnostics.crm.baseUrlConfigured ? 'set' : 'missing'}</span>
-                  <span style={pill(health.diagnostics.crm.authMode !== 'missing' ? 'blue' : 'neutral')}>auth {health.diagnostics.crm.authMode}</span>
-                  <span style={pill(health.diagnostics.crm.canReachCrm ? 'green' : 'red')}>reachability {health.diagnostics.crm.canReachCrm ? 'ok' : 'blocked'}</span>
-                  <span style={pill(health.diagnostics.crm.pipelineOk ? 'green' : 'amber')}>pipeline {health.diagnostics.crm.pipelineOk ? 'ok' : 'missing'}</span>
-                  <span style={pill(health.diagnostics.crm.stageOk ? 'green' : 'amber')}>stage {health.diagnostics.crm.stageOk ? 'ok' : 'missing'}</span>
+              <div style={{ padding: '12px 16px' }}>
+                <div style={{ fontSize: 12.5, color: '#6a8aaa', lineHeight: 1.65, marginBottom: health?.diagnostics?.crm ? 12 : 0 }}>
+                  {health?.diagnostics?.crm?.message || (backendReady ? 'No CRM diagnostics available yet.' : 'Connect the backend to see CRM diagnostics.')}
                 </div>
-              ) : null}
+                {health?.diagnostics?.crm ? (
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                    {([
+                      ['Base URL', health.diagnostics.crm.baseUrlConfigured, health.diagnostics.crm.baseUrlConfigured ? 'Set' : 'Missing'],
+                      ['Auth mode', health.diagnostics.crm.authMode !== 'missing', health.diagnostics.crm.authMode],
+                      ['Reachability', health.diagnostics.crm.canReachCrm, health.diagnostics.crm.canReachCrm ? 'OK' : 'Blocked'],
+                      ['Pipeline', health.diagnostics.crm.pipelineOk, health.diagnostics.crm.pipelineOk ? 'Configured' : 'Missing'],
+                      ['Stage mapping', health.diagnostics.crm.stageOk, health.diagnostics.crm.stageOk ? 'Configured' : 'Missing'],
+                    ] as [string, boolean, string][]).map(([label, ok, valueText]) => (
+                      <div key={label} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '7px 11px', background: '#070e1b', border: '1px solid #111d2e', borderRadius: 7 }}>
+                        <span style={{ fontSize: 12, color: '#4a5c6e' }}>{label}</span>
+                        <span style={pill(ok ? 'green' : label === 'Reachability' ? 'red' : 'neutral')}>{valueText}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
             </div>
 
-            <div style={{ background: '#0d1726', border: '1px solid #1b2b45', borderRadius: 12, padding: 20 }}>
-              <div style={{ fontSize: 13, fontWeight: 700, color: '#eef4ff', marginBottom: 4 }}>AI Configuration</div>
-              <div style={{ fontSize: 12, color: '#6f84a3', marginBottom: 14 }}>Anthropic API key — used as fallback when backend is unavailable. Stored in browser localStorage only.</div>
-              <input
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                placeholder="sk-ant-..."
-                style={{ ...inputStyle, width: '100%' }}
-              />
+            {/* ── AI Configuration ── */}
+            <div style={{ background: '#0b1422', border: '1px solid #1a2b40', borderRadius: 11, overflow: 'hidden' }}>
+              <div style={{ padding: '12px 16px', borderBottom: '1px solid #111d2e' }}>
+                <div style={{ fontSize: 13, fontWeight: 600, color: '#c8d8ee' }}>AI Configuration</div>
+                <div style={{ fontSize: 12, color: '#2f3c50', marginTop: 3 }}>Anthropic API key used as browser fallback when the backend is unavailable. Stored in localStorage only — never sent to any server.</div>
+              </div>
+              <div style={{ padding: '14px 16px' }}>
+                <div style={{ fontSize: 10, letterSpacing: 1.2, color: '#2f3c50', textTransform: 'uppercase', fontWeight: 600, marginBottom: 8 }}>Anthropic API Key</div>
+                <input
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value)}
+                  placeholder="sk-ant-..."
+                  style={{ ...inputStyle, width: '100%', background: '#070e1b', border: '1px solid #1a2b40', fontSize: 13, padding: '9px 12px' }}
+                />
+                <div style={{ marginTop: 8, fontSize: 11, color: '#1e2d3f' }}>
+                  {apiKey ? '● Key entered — AI features active in fallback mode' : '● No key set — AI features require the backend or a key here'}
+                </div>
+              </div>
             </div>
+
           </div>
         ) : null}
       </main>
