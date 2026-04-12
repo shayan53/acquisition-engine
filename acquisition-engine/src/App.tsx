@@ -135,6 +135,82 @@ type SignalScanSummary = {
   topSuppressionReasons: Array<{ reason: string; count: number }>;
 };
 
+type RedditIntentRecord = {
+  postId: string;
+  subreddit: string;
+  title: string;
+  permalink: string;
+  painSignals: string[];
+  painSummary: string;
+  intentScore: number;
+  intentConfidence: number;
+  matchScore: number;
+  matchedReasons: string[];
+  createdAt: string;
+};
+
+type RedditIntentSummary = {
+  scanned: number;
+  resolved: number;
+  unresolved: number;
+  topMatches: Array<{
+    company: string;
+    subreddit: string;
+    intentScore: number;
+    matchScore: number;
+    title: string;
+    permalink: string;
+    matchedReasons: string[];
+  }>;
+};
+
+type QuoraIntentRecord = {
+  questionId: string;
+  title: string;
+  snippet: string;
+  url: string;
+  painSignals: string[];
+  painSummary: string;
+  intentScore: number;
+  confidence: number;
+};
+
+type CrossSourceIntel = {
+  matchScore: number;
+  matchedReasons: string[];
+  marketplace: {
+    platform: 'doordash' | 'ubereats' | 'postmates';
+    company: string;
+    url: string;
+    snippet: string;
+    deliverySignalScore: number;
+    matchedSignals: string[];
+  } | null;
+  socialDiscovery: {
+    platform: 'instagram' | 'facebook' | 'tiktok';
+    company: string;
+    profileUrl: string;
+    snippet: string;
+    discoveryScore: number;
+    matchedSignals: string[];
+  } | null;
+  resolvedAt: string;
+};
+
+type CrossSourceSummary = {
+  scanned: number;
+  resolved: number;
+  topMatches: Array<{
+    company: string;
+    matchScore: number;
+    matchedReasons: string[];
+    hasReddit: boolean;
+    hasQuora: boolean;
+    hasMarketplace: boolean;
+    hasSocialDiscovery: boolean;
+  }>;
+};
+
 type SavedSearch = {
   id: string;
   label: string;
@@ -219,6 +295,9 @@ type Lead = {
   businessResearchBrief?: BusinessResearchBrief;
   signalScan?: SignalScanRecord;
   socialSignals?: SocialSignalsSnapshot;
+  redditIntent?: RedditIntentRecord;
+  quoraIntent?: QuoraIntentRecord;
+  crossSourceIntel?: CrossSourceIntel;
   callScript?: string;
   pitch?: string;
   crmContactId?: string;
@@ -388,6 +467,10 @@ function App() {
     excludeExistingQueue: true,
   });
   const [signalSummary, setSignalSummary] = useState<SignalScanSummary | null>(null);
+  const [redditScanning, setRedditScanning] = useState(false);
+  const [redditSummary, setRedditSummary] = useState<RedditIntentSummary | null>(null);
+  const [crossSourceScanning, setCrossSourceScanning] = useState(false);
+  const [crossSourceSummary, setCrossSourceSummary] = useState<CrossSourceSummary | null>(null);
 
   useEffect(() => {
     setApiKey(load(STORAGE_KEYS.apiKey, ''));
@@ -758,6 +841,96 @@ Format:
       showToast(error?.message || 'Signal scan failed.', 'warn');
     } finally {
       setSignalScanning(false);
+    }
+  }
+
+  async function runRedditIntentScan(searchOverride?: SavedSearch) {
+    const useIndustry = searchOverride?.industry ?? industry;
+    const useLocation = searchOverride?.location ?? location;
+    const useBusinessName = searchOverride?.businessName ?? businessName;
+    const useCount = searchOverride?.count ?? count;
+
+    if (!useIndustry.trim() || !useLocation.trim()) {
+      showToast('Please enter an industry and location.', 'warn');
+      return;
+    }
+    if (!backendReady) {
+      showToast('Connect the backend before running Reddit scans.', 'warn');
+      setTab('settings');
+      return;
+    }
+
+    setRedditScanning(true);
+    try {
+      const result = await apiPost<{
+        summary: RedditIntentSummary;
+        leadsInserted: number;
+        leadsSkipped: number;
+      }>('/api/search-jobs/run-reddit-intent', {
+        industry: useIndustry.trim(),
+        location: useLocation.trim(),
+        businessName: useBusinessName.trim(),
+        leadCount: useCount,
+      });
+
+      const [leadData, runData] = await Promise.all([
+        apiGet<{ items: Lead[] }>('/api/leads'),
+        apiGet<{ items: SearchRun[] }>('/api/search-runs'),
+      ]);
+      setLeads(leadData.items || []);
+      setSearchRuns(runData.items || []);
+      setRedditSummary(result.summary || null);
+      setSelectedLeadId((current) => current || leadData.items?.[0]?.id || '');
+      showToast(`Reddit scan resolved ${result.leadsInserted} business matches and skipped ${result.leadsSkipped}.`);
+    } catch (error: any) {
+      showToast(error?.message || 'Reddit intent scan failed.', 'warn');
+    } finally {
+      setRedditScanning(false);
+    }
+  }
+
+  async function runCrossSourceScan(searchOverride?: SavedSearch) {
+    const useIndustry = searchOverride?.industry ?? industry;
+    const useLocation = searchOverride?.location ?? location;
+    const useBusinessName = searchOverride?.businessName ?? businessName;
+    const useCount = searchOverride?.count ?? count;
+
+    if (!useIndustry.trim() || !useLocation.trim()) {
+      showToast('Please enter an industry and location.', 'warn');
+      return;
+    }
+    if (!backendReady) {
+      showToast('Connect the backend before running cross-source scans.', 'warn');
+      setTab('settings');
+      return;
+    }
+
+    setCrossSourceScanning(true);
+    try {
+      const result = await apiPost<{
+        summary: CrossSourceSummary;
+        leadsInserted: number;
+        leadsSkipped: number;
+      }>('/api/search-jobs/run-cross-source-scan', {
+        industry: useIndustry.trim(),
+        location: useLocation.trim(),
+        businessName: useBusinessName.trim(),
+        leadCount: useCount,
+      });
+
+      const [leadData, runData] = await Promise.all([
+        apiGet<{ items: Lead[] }>('/api/leads'),
+        apiGet<{ items: SearchRun[] }>('/api/search-runs'),
+      ]);
+      setLeads(leadData.items || []);
+      setSearchRuns(runData.items || []);
+      setCrossSourceSummary(result.summary || null);
+      setSelectedLeadId((current) => current || leadData.items?.[0]?.id || '');
+      showToast(`Cross-source scan merged ${result.leadsInserted} leads across unconventional sources.`);
+    } catch (error: any) {
+      showToast(error?.message || 'Cross-source scan failed.', 'warn');
+    } finally {
+      setCrossSourceScanning(false);
     }
   }
 
@@ -1387,6 +1560,131 @@ PITCH:
               ) : null}
             </div>
 
+            <div style={{ background: '#111022', border: '1px solid #33235f', borderRadius: 11, padding: '13px 14px', marginBottom: 10 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'flex-start', flexWrap: 'wrap', marginBottom: 10 }}>
+                <div>
+                  <div style={{ fontSize: 10, letterSpacing: 1.3, color: '#a98cff', textTransform: 'uppercase', fontWeight: 700, marginBottom: 5 }}>Reddit Intent Scan</div>
+                  <div style={{ fontSize: 13, color: '#e3dbff', fontWeight: 600 }}>Find public pain posts, then resolve them back to real businesses before they ever hit the queue.</div>
+                  <div style={{ fontSize: 11.5, color: '#8a7bbb', marginTop: 4, lineHeight: 1.5 }}>
+                    This is the first true unconventional source adapter. It pulls Reddit pain-language and matches it against discovered local businesses.
+                  </div>
+                </div>
+                <button onClick={() => void runRedditIntentScan()} disabled={redditScanning} style={{ ...primaryButton, padding: '8px 18px', fontSize: 13, flexShrink: 0, background: '#6d4df7' }}>
+                  {redditScanning ? 'Scanning Reddit…' : 'Run Reddit Scan'}
+                </button>
+              </div>
+
+              {redditSummary ? (
+                <div style={{ display: 'grid', gridTemplateColumns: '1.1fr 0.9fr', gap: 10 }}>
+                  <div style={{ background: '#0f0d1d', border: '1px solid #2d2250', borderRadius: 10, overflow: 'hidden' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)' }}>
+                      {([
+                        ['Scanned', redditSummary.scanned, '#d6c9ff'],
+                        ['Resolved', redditSummary.resolved, '#16c784'],
+                        ['Unresolved', redditSummary.unresolved, '#f5a524'],
+                      ] as Array<[string, number, string]>).map(([label, value, color]) => (
+                        <div key={label} style={{ padding: '10px 12px', borderRight: label === 'Unresolved' ? 'none' : '1px solid #2d2250' }}>
+                          <div style={{ fontSize: 10, color: '#7e71a8', textTransform: 'uppercase', letterSpacing: 1.1, fontWeight: 700 }}>{label}</div>
+                          <div style={{ fontSize: 24, color, fontWeight: 800, marginTop: 3 }}>{value}</div>
+                        </div>
+                      ))}
+                    </div>
+                    <div style={{ borderTop: '1px solid #2d2250', padding: '10px 12px' }}>
+                      <div style={{ fontSize: 10, color: '#7e71a8', textTransform: 'uppercase', letterSpacing: 1.1, fontWeight: 700, marginBottom: 8 }}>Top resolved pain posts</div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        {redditSummary.topMatches.slice(0, 3).map((item) => (
+                          <div key={`${item.company}-${item.permalink}`} style={{ background: '#130f24', border: '1px solid #2d2250', borderRadius: 8, padding: '9px 10px' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, marginBottom: 4 }}>
+                              <div>
+                                <div style={{ fontSize: 13, color: '#efe9ff', fontWeight: 700 }}>{item.company}</div>
+                                <div style={{ fontSize: 11.5, color: '#a98cff' }}>r/{item.subreddit}</div>
+                              </div>
+                              <span style={pill(item.matchScore >= 60 ? 'green' : item.matchScore >= 40 ? 'amber' : 'neutral')}>match {item.matchScore}</span>
+                            </div>
+                            <div style={{ fontSize: 11.5, color: '#c5b9ee', lineHeight: 1.45, marginBottom: 5 }}>{item.title}</div>
+                            <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                              {item.matchedReasons.slice(0, 3).map((reason) => <span key={reason} style={pill('neutral')}>{reason}</span>)}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style={{ background: '#0f0d1d', border: '1px solid #2d2250', borderRadius: 10, padding: '10px 12px' }}>
+                    <div style={{ fontSize: 10, color: '#7e71a8', textTransform: 'uppercase', letterSpacing: 1.1, fontWeight: 700, marginBottom: 8 }}>How resolution works</div>
+                    <div style={{ fontSize: 12, color: '#c5b9ee', lineHeight: 1.6 }}>
+                      We do not save raw Reddit posts as leads. The post has to resolve back to a likely business using company mention, token overlap, and location overlap before it gets added to the queue.
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+
+            <div style={{ background: '#102019', border: '1px solid #274a3a', borderRadius: 11, padding: '13px 14px', marginBottom: 10 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'flex-start', flexWrap: 'wrap', marginBottom: 10 }}>
+                <div>
+                  <div style={{ fontSize: 10, letterSpacing: 1.3, color: '#5fd79e', textTransform: 'uppercase', fontWeight: 700, marginBottom: 5 }}>Cross-Source Scan</div>
+                  <div style={{ fontSize: 13, color: '#d8ffea', fontWeight: 600 }}>Merge Quora, Reddit, DoorDash, Uber Eats, Postmates, Instagram, Facebook, and TikTok into one cleaner lead record.</div>
+                  <div style={{ fontSize: 11.5, color: '#86b69b', marginTop: 4, lineHeight: 1.5 }}>
+                    This is the broader resolver. It searches multiple public source layers, matches them to businesses, and writes one merged lead instead of fragmenting the queue.
+                  </div>
+                </div>
+                <button onClick={() => void runCrossSourceScan()} disabled={crossSourceScanning} style={{ ...primaryButton, padding: '8px 18px', fontSize: 13, flexShrink: 0, background: '#1ea672' }}>
+                  {crossSourceScanning ? 'Merging Sources…' : 'Run Cross-Source Scan'}
+                </button>
+              </div>
+
+              {crossSourceSummary ? (
+                <div style={{ display: 'grid', gridTemplateColumns: '1.1fr 0.9fr', gap: 10 }}>
+                  <div style={{ background: '#0d1712', border: '1px solid #274a3a', borderRadius: 10, overflow: 'hidden' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)' }}>
+                      {([
+                        ['Scanned', crossSourceSummary.scanned, '#d7fce5'],
+                        ['Resolved', crossSourceSummary.resolved, '#16c784'],
+                      ] as Array<[string, number, string]>).map(([label, value, color]) => (
+                        <div key={label} style={{ padding: '10px 12px', borderRight: label === 'Resolved' ? 'none' : '1px solid #274a3a' }}>
+                          <div style={{ fontSize: 10, color: '#6a9b7d', textTransform: 'uppercase', letterSpacing: 1.1, fontWeight: 700 }}>{label}</div>
+                          <div style={{ fontSize: 24, color, fontWeight: 800, marginTop: 3 }}>{value}</div>
+                        </div>
+                      ))}
+                    </div>
+                    <div style={{ borderTop: '1px solid #274a3a', padding: '10px 12px' }}>
+                      <div style={{ fontSize: 10, color: '#6a9b7d', textTransform: 'uppercase', letterSpacing: 1.1, fontWeight: 700, marginBottom: 8 }}>Top merged leads</div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        {crossSourceSummary.topMatches.slice(0, 3).map((item) => (
+                          <div key={item.company} style={{ background: '#111c16', border: '1px solid #274a3a', borderRadius: 8, padding: '9px 10px' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, marginBottom: 4 }}>
+                              <div style={{ fontSize: 13, color: '#effff6', fontWeight: 700 }}>{item.company}</div>
+                              <span style={pill(item.matchScore >= 80 ? 'green' : item.matchScore >= 50 ? 'amber' : 'neutral')}>match {item.matchScore}</span>
+                            </div>
+                            <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 5 }}>
+                              {item.hasReddit ? <span style={pill('neutral')}>Reddit</span> : null}
+                              {item.hasQuora ? <span style={pill('neutral')}>Quora</span> : null}
+                              {item.hasMarketplace ? <span style={pill('neutral')}>Marketplace</span> : null}
+                              {item.hasSocialDiscovery ? <span style={pill('neutral')}>Social</span> : null}
+                            </div>
+                            <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                              {item.matchedReasons.slice(0, 3).map((reason) => <span key={reason} style={pill('neutral')}>{reason}</span>)}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style={{ background: '#0d1712', border: '1px solid #274a3a', borderRadius: 10, padding: '10px 12px' }}>
+                    <div style={{ fontSize: 10, color: '#6a9b7d', textTransform: 'uppercase', letterSpacing: 1.1, fontWeight: 700, marginBottom: 8 }}>What this includes</div>
+                    <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                      {['Reddit intent', 'Quora intent', 'DoorDash', 'Uber Eats', 'Postmates', 'Instagram', 'Facebook', 'TikTok'].map((item) => (
+                        <span key={item} style={pill('neutral')}>{item}</span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+
             {/* ── Recent runs ── */}
             {backendReady && searchRuns.length > 0 && (
               <div style={{ marginBottom: 10, background: '#070e1b', border: '1px solid #1a2b40', borderRadius: 9 }}>
@@ -1853,6 +2151,47 @@ PITCH:
                     <div style={{ fontSize: 10, letterSpacing: 1.3, color: '#4a5c6e', textTransform: 'uppercase', fontWeight: 600, marginBottom: 7 }}>Prep Summary</div>
                     <div style={{ fontSize: 13, color: '#b0c4de', lineHeight: 1.65 }}>{selectedLead.prepSummary || <span style={{ color: '#2f3c50', fontStyle: 'italic' }}>No summary yet — generate prep to fill.</span>}</div>
                   </div>
+
+                  {selectedLead.redditIntent ? (
+                    <div style={{ background: '#1a1231', border: '1px solid #3d2c72', borderRadius: 10, padding: '12px 16px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'center', marginBottom: 8 }}>
+                        <div style={{ fontSize: 10, letterSpacing: 1.3, color: '#b29cff', textTransform: 'uppercase', fontWeight: 700 }}>Reddit Intent Match</div>
+                        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                          <span style={pill(selectedLead.redditIntent.matchScore >= 60 ? 'green' : selectedLead.redditIntent.matchScore >= 40 ? 'amber' : 'neutral')}>match {selectedLead.redditIntent.matchScore}</span>
+                          <span style={pill('blue')}>intent {selectedLead.redditIntent.intentScore}</span>
+                        </div>
+                      </div>
+                      <div style={{ fontSize: 12.5, color: '#efe9ff', fontWeight: 600, lineHeight: 1.5 }}>{selectedLead.redditIntent.title}</div>
+                      <div style={{ fontSize: 11.5, color: '#bbaee4', marginTop: 4, lineHeight: 1.55 }}>{selectedLead.redditIntent.painSummary}</div>
+                      <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginTop: 8 }}>
+                        <span style={pill('neutral')}>r/{selectedLead.redditIntent.subreddit}</span>
+                        {selectedLead.redditIntent.painSignals.slice(0, 4).map((signal) => <span key={signal} style={pill('neutral')}>{signal}</span>)}
+                      </div>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+                        {selectedLead.redditIntent.matchedReasons.slice(0, 3).map((reason) => <span key={reason} style={pill('neutral')}>{reason}</span>)}
+                        <a href={selectedLead.redditIntent.permalink} target="_blank" rel="noreferrer" style={linkButton}>Open Reddit Post ↗</a>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {selectedLead.crossSourceIntel ? (
+                    <div style={{ background: '#102019', border: '1px solid #274a3a', borderRadius: 10, padding: '12px 16px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'center', marginBottom: 8 }}>
+                        <div style={{ fontSize: 10, letterSpacing: 1.3, color: '#7ce0a8', textTransform: 'uppercase', fontWeight: 700 }}>Cross-Source Intel</div>
+                        <span style={pill(selectedLead.crossSourceIntel.matchScore >= 80 ? 'green' : selectedLead.crossSourceIntel.matchScore >= 50 ? 'amber' : 'neutral')}>
+                          match {selectedLead.crossSourceIntel.matchScore}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 8 }}>
+                        {selectedLead.crossSourceIntel.matchedReasons.slice(0, 5).map((reason) => <span key={reason} style={pill('neutral')}>{reason}</span>)}
+                      </div>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        {selectedLead.quoraIntent ? <a href={selectedLead.quoraIntent.url} target="_blank" rel="noreferrer" style={linkButton}>Quora ↗</a> : null}
+                        {selectedLead.crossSourceIntel.marketplace ? <a href={selectedLead.crossSourceIntel.marketplace.url} target="_blank" rel="noreferrer" style={linkButton}>{selectedLead.crossSourceIntel.marketplace.platform} ↗</a> : null}
+                        {selectedLead.crossSourceIntel.socialDiscovery ? <a href={selectedLead.crossSourceIntel.socialDiscovery.profileUrl} target="_blank" rel="noreferrer" style={linkButton}>{selectedLead.crossSourceIntel.socialDiscovery.platform} ↗</a> : null}
+                      </div>
+                    </div>
+                  ) : null}
 
                   {/* Outreach angle — prominent */}
                   <div style={{ background: '#071530', border: '1px solid #1e3a5f', borderLeft: '3px solid #2f6df6', borderRadius: 10, padding: '13px 16px' }}>
