@@ -329,48 +329,6 @@ export async function leadRoutes(app: FastifyInstance) {
     };
   });
 
-  app.post('/api/leads/:id/social-signals', async (request, reply) => {
-    const params = request.params as { id: string };
-    const lead = await getLead(params.id);
-    if (!lead) {
-      return reply.status(404).send({
-        ok: false,
-        error: 'Lead not found',
-      });
-    }
-
-    const record = lead as Record<string, unknown>;
-    const socialSignals = await generateSocialSignals(record);
-    const now = new Date().toISOString();
-    const existingActivity = Array.isArray(record.activityLog)
-      ? (record.activityLog as Array<Record<string, unknown>>)
-      : [];
-
-    const updatedLead = await updateLead(params.id, {
-      ...record,
-      socialSignals,
-      updatedAt: now,
-      activityLog: [
-        {
-          id: uid('activity'),
-          type: 'social_signals',
-          text: socialSignals.signals.length
-            ? `Reviewed social signal layer. Strongest read: ${socialSignals.signals[0]?.label || 'social context updated'}.`
-            : 'Reviewed social signal layer. No strong social friction pattern yet.',
-          createdAt: now,
-        },
-        ...existingActivity,
-      ].slice(0, 12),
-    });
-
-    return {
-      ok: true,
-      leadId: params.id,
-      lead: updatedLead,
-      socialSignals,
-    };
-  });
-
   app.post('/api/leads/:id/sequence-angles', async (request, reply) => {
     const params = request.params as { id: string };
     const lead = await getLead(params.id);
