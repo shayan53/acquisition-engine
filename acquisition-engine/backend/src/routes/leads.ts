@@ -7,6 +7,7 @@ import { generateBusinessResearchBrief } from '../services/business-research-bri
 import { enrichLeadFromWebsite } from '../services/lead-enrichment.js';
 import { generateProfitLeakSignals } from '../services/profit-leak-signals.js';
 import { generateSequenceAngles } from '../services/sequence-angles.js';
+import { generateSocialSignals } from '../services/social-signals.js';
 import { generateWebsiteAudit } from '../services/website-audit.js';
 import { getCrmSyncDiagnostics, syncLeadToCrm } from '../services/crm-sync.js';
 
@@ -283,6 +284,90 @@ export async function leadRoutes(app: FastifyInstance) {
       leadId: params.id,
       lead: updatedLead,
       ...result,
+    };
+  });
+
+  app.post('/api/leads/:id/social-signals', async (request, reply) => {
+    const params = request.params as { id: string };
+    const lead = await getLead(params.id);
+    if (!lead) {
+      return reply.status(404).send({
+        ok: false,
+        error: 'Lead not found',
+      });
+    }
+
+    const record = lead as Record<string, unknown>;
+    const socialSignals = await generateSocialSignals(record);
+    const now = new Date().toISOString();
+    const existingActivity = Array.isArray(record.activityLog)
+      ? (record.activityLog as Array<Record<string, unknown>>)
+      : [];
+
+    const updatedLead = await updateLead(params.id, {
+      ...record,
+      socialSignals,
+      updatedAt: now,
+      activityLog: [
+        {
+          id: uid('activity'),
+          type: 'social_signals',
+          text: socialSignals.signals.length
+            ? `Reviewed social signal layer. Strongest read: ${socialSignals.signals[0]?.label || 'social context updated'}.`
+            : 'Reviewed social signal layer. No strong social friction pattern yet.',
+          createdAt: now,
+        },
+        ...existingActivity,
+      ].slice(0, 12),
+    });
+
+    return {
+      ok: true,
+      leadId: params.id,
+      lead: updatedLead,
+      socialSignals,
+    };
+  });
+
+  app.post('/api/leads/:id/social-signals', async (request, reply) => {
+    const params = request.params as { id: string };
+    const lead = await getLead(params.id);
+    if (!lead) {
+      return reply.status(404).send({
+        ok: false,
+        error: 'Lead not found',
+      });
+    }
+
+    const record = lead as Record<string, unknown>;
+    const socialSignals = await generateSocialSignals(record);
+    const now = new Date().toISOString();
+    const existingActivity = Array.isArray(record.activityLog)
+      ? (record.activityLog as Array<Record<string, unknown>>)
+      : [];
+
+    const updatedLead = await updateLead(params.id, {
+      ...record,
+      socialSignals,
+      updatedAt: now,
+      activityLog: [
+        {
+          id: uid('activity'),
+          type: 'social_signals',
+          text: socialSignals.signals.length
+            ? `Reviewed social signal layer. Strongest read: ${socialSignals.signals[0]?.label || 'social context updated'}.`
+            : 'Reviewed social signal layer. No strong social friction pattern yet.',
+          createdAt: now,
+        },
+        ...existingActivity,
+      ].slice(0, 12),
+    });
+
+    return {
+      ok: true,
+      leadId: params.id,
+      lead: updatedLead,
+      socialSignals,
     };
   });
 

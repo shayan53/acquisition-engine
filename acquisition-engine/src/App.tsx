@@ -9,7 +9,7 @@ type CrmStatus = 'not-sent' | 'ready-to-sync' | 'synced';
 
 type ActivityEntry = {
   id: string;
-  type: 'created' | 'search_run' | 'enriched' | 'prep_generated' | 'contacted' | 'synced' | 'website_audit' | 'profit_leak' | 'sequence_angles' | 'research_brief';
+  type: 'created' | 'search_run' | 'enriched' | 'prep_generated' | 'contacted' | 'synced' | 'website_audit' | 'profit_leak' | 'sequence_angles' | 'research_brief' | 'social_signals';
   text: string;
   createdAt: string;
 };
@@ -68,6 +68,71 @@ type BusinessResearchBrief = {
   suggestedNextStep: string;
   confidence: number;
   generatedAt: string;
+};
+
+type SignalSourceEvidence = {
+  sourceType: 'website_scrape' | 'review_pattern' | 'contact_path';
+  label: string;
+  summary: string;
+  confidence: number;
+  url?: string;
+};
+
+type SignalScanRecord = {
+  opportunityScore: number;
+  painScore: number;
+  fitScore: number;
+  contactScore: number;
+  timingScore: number;
+  matchedReasons: string[];
+  sourceSignals: SignalSourceEvidence[];
+  scannedAt: string;
+};
+
+type SocialSignalPlatform = 'instagram' | 'facebook' | 'tiktok';
+
+type SocialSignal = {
+  platform: SocialSignalPlatform;
+  label: string;
+  summary: string;
+  evidence: string;
+  severity: 'low' | 'medium' | 'high';
+  confidence: number;
+};
+
+type SocialSignalsSnapshot = {
+  score: number;
+  summary: string;
+  bestPlatform: SocialSignalPlatform | 'none';
+  signals: SocialSignal[];
+  recommendedAngle: string;
+  generatedAt: string;
+};
+
+type SignalScanPreview = {
+  company: string;
+  ownerName: string;
+  website?: string;
+  rating?: number;
+  reviews?: number;
+  revenue?: string;
+  opportunityScore: number;
+  painScore: number;
+  fitScore: number;
+  contactScore: number;
+  timingScore: number;
+  matchedReasons: string[];
+  suppressionReasons: string[];
+  sourceSignals: SignalSourceEvidence[];
+};
+
+type SignalScanSummary = {
+  scanned: number;
+  accepted: number;
+  suppressed: number;
+  acceptedItems: SignalScanPreview[];
+  suppressedItems: SignalScanPreview[];
+  topSuppressionReasons: Array<{ reason: string; count: number }>;
 };
 
 type SavedSearch = {
@@ -152,6 +217,8 @@ type Lead = {
   selectedSequenceAngle?: SequenceAngle;
   selectedSequenceAngleKey?: string;
   businessResearchBrief?: BusinessResearchBrief;
+  signalScan?: SignalScanRecord;
+  socialSignals?: SocialSignalsSnapshot;
   callScript?: string;
   pitch?: string;
   crmContactId?: string;
@@ -295,6 +362,7 @@ function App() {
   const [businessName, setBusinessName] = useState('');
   const [count, setCount] = useState(10);
   const [searching, setSearching] = useState(false);
+  const [signalScanning, setSignalScanning] = useState(false);
   const [searchLabel, setSearchLabel] = useState('');
   const [selectedLeadId, setSelectedLeadId] = useState<string>('');
   const [stageFilter, setStageFilter] = useState<'All' | LeadStage>('All');
@@ -310,6 +378,16 @@ function App() {
   const [backendReady, setBackendReady] = useState(false);
   const [searchRuns, setSearchRuns] = useState<SearchRun[]>([]);
   const [health, setHealth] = useState<HealthDiagnostics | null>(null);
+  const [signalFilters, setSignalFilters] = useState({
+    minReviews: 80,
+    minRating: 4.1,
+    maxWebsiteAuditScore: 72,
+    minOpportunityScore: 62,
+    requireWebsite: true,
+    requireOwnerEmail: false,
+    excludeExistingQueue: true,
+  });
+  const [signalSummary, setSignalSummary] = useState<SignalScanSummary | null>(null);
 
   useEffect(() => {
     setApiKey(load(STORAGE_KEYS.apiKey, ''));
@@ -551,6 +629,7 @@ Format:
     "revenue": "$1M–$3M",
     "ownerEmail": "owner@business.com"
   }
+
 ]`;
 
       const text = await callAnthropic(apiKey, prompt, 5000);
@@ -630,6 +709,55 @@ Format:
       showToast(error?.message || 'Search failed.', 'warn');
     } finally {
       setSearching(false);
+    }
+  }
+
+  async function runSignalScan(searchOverride?: SavedSearch) {
+    const useIndustry = searchOverride?.industry ?? industry;
+    const useLocation = searchOverride?.location ?? location;
+    const useBusinessName = searchOverride?.businessName ?? businessName;
+    const useCount = searchOverride?.count ?? count;
+
+    if (!useIndustry.trim() || !useLocation.trim()) {
+      showToast('Please enter an industry and location.', 'warn');
+      return;
+    }
+    if (!backendReady) {
+      showToast('Connect the backend before running signal scans.', 'warn');
+      setTab('settings');
+      return;
+    }
+
+    setSignalScanning(true);
+    try {
+      const result = await apiPost<{
+        summary: SignalScanSummary;
+        leadsInserted: number;
+        leadsSkipped: number;
+      }>('/api/search-jobs/run-signal-scan', {
+        industry: useIndustry.trim(),
+        location: useLocation.trim(),
+        businessName: useBusinessName.trim(),
+        leadCount: useCount,
+        ...signalFilters,
+        includeWebsiteSignals: true,
+        includeReviewSignals: true,
+      });
+
+      const [leadData, runData] = await Promise.all([
+        apiGet<{ items: Lead[] }>('/api/leads'),
+        apiGet<{ items: SearchRun[] }>('/api/search-runs'),
+      ]);
+      setLeads(leadData.items || []);
+      setSearchRuns(runData.items || []);
+      setSignalSummary(result.summary || null);
+      setSelectedLeadId((current) => current || leadData.items?.[0]?.id || '');
+      setTab('leads');
+      showToast(`Signal scan saved ${result.leadsInserted} qualified leads and suppressed ${result.leadsSkipped}.`);
+    } catch (error: any) {
+      showToast(error?.message || 'Signal scan failed.', 'warn');
+    } finally {
+      setSignalScanning(false);
     }
   }
 
@@ -901,6 +1029,15 @@ PITCH:
     );
   }
 
+  function runSocialSignals(lead: Lead) {
+    return runLeadIntelligence<{ lead: Lead | null; socialSignals: SocialSignalsSnapshot }>(
+      lead,
+      'social-signals',
+      'social-signals',
+      'Social signal layer saved.',
+    );
+  }
+
   function runSequenceAngles(lead: Lead) {
     return runLeadIntelligence<{ lead: Lead | null; sequenceAngles: SequenceAngle[]; selectedSequenceAngle: SequenceAngle }>(
       lead,
@@ -1136,6 +1273,118 @@ PITCH:
                   ))}
                 </div>
               )}
+            </div>
+
+            <div style={{ background: '#071530', border: '1px solid #1e3a5f', borderRadius: 11, padding: '13px 14px', marginBottom: 10 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'flex-start', flexWrap: 'wrap', marginBottom: 10 }}>
+                <div>
+                  <div style={{ fontSize: 10, letterSpacing: 1.3, color: '#4a8adf', textTransform: 'uppercase', fontWeight: 700, marginBottom: 5 }}>Signal Scan</div>
+                  <div style={{ fontSize: 13, color: '#c8ddf8', fontWeight: 600 }}>Scrape websites, score visible friction, and only keep leads that clear your filters.</div>
+                  <div style={{ fontSize: 11.5, color: '#6a8aaa', marginTop: 4, lineHeight: 1.5 }}>
+                    This first pass uses website scraping plus review-pattern signals. Marketplace and public-intent sources can plug into the same scoring layer next.
+                  </div>
+                </div>
+                <button onClick={() => void runSignalScan()} disabled={signalScanning} style={{ ...primaryButton, padding: '8px 18px', fontSize: 13, flexShrink: 0 }}>
+                  {signalScanning ? 'Scanning…' : 'Run Signal Scan'}
+                </button>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(120px, 1fr))', gap: 8, marginBottom: 10 }}>
+                <div>
+                  <div style={miniLabelStyle}>Min reviews</div>
+                  <input type="number" value={signalFilters.minReviews} onChange={(e) => setSignalFilters((current) => ({ ...current, minReviews: Number(e.target.value) || 0 }))} style={{ ...inputStyle, padding: '7px 10px', fontSize: 12, background: '#08111f' }} />
+                </div>
+                <div>
+                  <div style={miniLabelStyle}>Min rating</div>
+                  <input type="number" step="0.1" value={signalFilters.minRating} onChange={(e) => setSignalFilters((current) => ({ ...current, minRating: Number(e.target.value) || 0 }))} style={{ ...inputStyle, padding: '7px 10px', fontSize: 12, background: '#08111f' }} />
+                </div>
+                <div>
+                  <div style={miniLabelStyle}>Max website score</div>
+                  <input type="number" value={signalFilters.maxWebsiteAuditScore} onChange={(e) => setSignalFilters((current) => ({ ...current, maxWebsiteAuditScore: Number(e.target.value) || 0 }))} style={{ ...inputStyle, padding: '7px 10px', fontSize: 12, background: '#08111f' }} />
+                </div>
+                <div>
+                  <div style={miniLabelStyle}>Min opportunity score</div>
+                  <input type="number" value={signalFilters.minOpportunityScore} onChange={(e) => setSignalFilters((current) => ({ ...current, minOpportunityScore: Number(e.target.value) || 0 }))} style={{ ...inputStyle, padding: '7px 10px', fontSize: 12, background: '#08111f' }} />
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {([
+                  ['requireWebsite', 'Require website'],
+                  ['requireOwnerEmail', 'Require owner email'],
+                  ['excludeExistingQueue', 'Skip leads already in queue'],
+                ] as Array<['requireWebsite' | 'requireOwnerEmail' | 'excludeExistingQueue', string]>).map(([key, label]) => (
+                  <button
+                    key={key}
+                    onClick={() => setSignalFilters((current) => ({ ...current, [key]: !current[key] }))}
+                    style={{
+                      ...chipButton,
+                      background: signalFilters[key] ? '#0d2648' : '#08111f',
+                      borderColor: signalFilters[key] ? '#2f6df6' : '#1e2b3d',
+                      color: signalFilters[key] ? '#9ec5ff' : '#5d7594',
+                    }}
+                  >
+                    {signalFilters[key] ? '✓' : '○'} {label}
+                  </button>
+                ))}
+              </div>
+
+              {signalSummary ? (
+                <div style={{ marginTop: 12, borderTop: '1px solid #10223b', paddingTop: 12, display: 'grid', gridTemplateColumns: '1.2fr 0.8fr', gap: 10 }}>
+                  <div style={{ background: '#08111f', border: '1px solid #11253f', borderRadius: 10, overflow: 'hidden' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)' }}>
+                      {([
+                        ['Scanned', signalSummary.scanned, '#9fb0c9'],
+                        ['Accepted', signalSummary.accepted, '#16c784'],
+                        ['Suppressed', signalSummary.suppressed, '#f5a524'],
+                      ] as Array<[string, number, string]>).map(([label, value, color]) => (
+                        <div key={label} style={{ padding: '10px 12px', borderRight: label === 'Suppressed' ? 'none' : '1px solid #11253f' }}>
+                          <div style={{ fontSize: 10, color: '#4a5c6e', textTransform: 'uppercase', letterSpacing: 1.1, fontWeight: 700 }}>{label}</div>
+                          <div style={{ fontSize: 24, color, fontWeight: 800, marginTop: 3 }}>{value}</div>
+                        </div>
+                      ))}
+                    </div>
+                    <div style={{ borderTop: '1px solid #11253f', padding: '10px 12px' }}>
+                      <div style={{ fontSize: 10, color: '#4a5c6e', textTransform: 'uppercase', letterSpacing: 1.1, fontWeight: 700, marginBottom: 8 }}>Top accepted leads</div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        {signalSummary.acceptedItems.slice(0, 3).map((item) => (
+                          <div key={`${item.company}-${item.ownerName}`} style={{ background: '#091523', border: '1px solid #11253f', borderRadius: 8, padding: '9px 10px' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, marginBottom: 4 }}>
+                              <div>
+                                <div style={{ fontSize: 13, color: '#ddeeff', fontWeight: 700 }}>{item.ownerName || item.company}</div>
+                                <div style={{ fontSize: 11.5, color: '#4a7abf' }}>{item.company}</div>
+                              </div>
+                              <span style={pill(item.opportunityScore >= 75 ? 'green' : item.opportunityScore >= 62 ? 'amber' : 'neutral')}>score {item.opportunityScore}</span>
+                            </div>
+                            <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 5 }}>
+                              {item.matchedReasons.slice(0, 3).map((reason) => <span key={reason} style={pill('neutral')}>{reason}</span>)}
+                            </div>
+                            <div style={{ fontSize: 11.5, color: '#6a8aaa', lineHeight: 1.45 }}>
+                              {item.sourceSignals[0]?.summary || 'Qualified by stacked signal filters.'}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style={{ background: '#08111f', border: '1px solid #11253f', borderRadius: 10, padding: '10px 12px' }}>
+                    <div style={{ fontSize: 10, color: '#4a5c6e', textTransform: 'uppercase', letterSpacing: 1.1, fontWeight: 700, marginBottom: 8 }}>Suppression reasons</div>
+                    {signalSummary.topSuppressionReasons.length ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                        {signalSummary.topSuppressionReasons.map((item) => (
+                          <div key={item.reason} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, background: '#091523', border: '1px solid #11253f', borderRadius: 8, padding: '8px 10px' }}>
+                            <span style={{ fontSize: 12, color: '#b9cde8' }}>{item.reason}</span>
+                            <span style={{ fontSize: 12, color: '#f5a524', fontWeight: 700 }}>{item.count}</span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div style={{ fontSize: 12, color: '#6a8aaa', lineHeight: 1.5 }}>No suppression reasons yet. Run a scan to see why candidates were filtered out.</div>
+                    )}
+                  </div>
+                </div>
+              ) : null}
             </div>
 
             {/* ── Recent runs ── */}
@@ -1698,6 +1947,122 @@ PITCH:
                     )}
                   </div>
 
+                  <div style={{ background: '#0b1422', border: '1px solid #1a2b40', borderRadius: 10, padding: '12px 16px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+                      <div style={{ fontSize: 10, letterSpacing: 1.3, color: '#4a5c6e', textTransform: 'uppercase', fontWeight: 600 }}>Social Signal Layer</div>
+                      <button
+                        onClick={() => void runSocialSignals(selectedLead)}
+                        disabled={intelBusy === 'social-signals' || (!selectedLead.instagramUrl && !selectedLead.facebookUrl && !selectedLead.tiktokUrl)}
+                        style={{ ...chipButton, padding: '3px 10px', fontSize: 11 }}
+                      >
+                        {intelBusy === 'social-signals'
+                          ? 'Reading…'
+                          : selectedLead.socialSignals
+                            ? 'Refresh signals'
+                            : (!selectedLead.instagramUrl && !selectedLead.facebookUrl && !selectedLead.tiktokUrl)
+                              ? 'No socials'
+                              : 'Read socials'}
+                      </button>
+                    </div>
+                    {selectedLead.socialSignals ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <span style={pill(selectedLead.socialSignals.score >= 70 ? 'green' : selectedLead.socialSignals.score >= 45 ? 'amber' : 'neutral')}>
+                            {selectedLead.socialSignals.score}/100
+                          </span>
+                          <span style={pill(selectedLead.socialSignals.bestPlatform === 'instagram' ? 'blue' : selectedLead.socialSignals.bestPlatform === 'facebook' ? 'green' : selectedLead.socialSignals.bestPlatform === 'tiktok' ? 'amber' : 'neutral')}>
+                            {selectedLead.socialSignals.bestPlatform === 'none' ? 'context only' : `${selectedLead.socialSignals.bestPlatform} strongest`}
+                          </span>
+                          <span style={{ fontSize: 12.5, color: '#9fb0c9', lineHeight: 1.55 }}>{selectedLead.socialSignals.summary}</span>
+                        </div>
+                        {selectedLead.socialSignals.signals.length ? (
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 6 }}>
+                            {selectedLead.socialSignals.signals.slice(0, 4).map((signal) => (
+                              <div key={`${signal.platform}-${signal.label}`} style={{ background: '#070e1b', border: '1px solid #111d2e', borderRadius: 8, padding: '8px 10px' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginBottom: 4 }}>
+                                  <span style={{ fontSize: 12, color: '#c8d8ee', fontWeight: 700 }}>{signal.label}</span>
+                                  <span style={pill(signal.severity === 'high' ? 'red' : signal.severity === 'medium' ? 'amber' : 'neutral')}>{signal.platform}</span>
+                                </div>
+                                <div style={{ fontSize: 11.5, color: '#9fb0c9', lineHeight: 1.45, marginBottom: 4 }}>{signal.summary}</div>
+                                <div style={{ fontSize: 11, color: '#6a8aaa', lineHeight: 1.4 }}>{signal.evidence}</div>
+                              </div>
+                            ))}
+                          </div>
+                        ) : null}
+                        <div style={{ fontSize: 12, color: '#6f84a3', lineHeight: 1.55 }}>
+                          <strong style={{ color: '#9fb0c9' }}>Recommended angle:</strong> {selectedLead.socialSignals.recommendedAngle}
+                        </div>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          {selectedLead.instagramUrl ? <a href={selectedLead.instagramUrl} target="_blank" rel="noreferrer" style={linkButton}>Instagram ↗</a> : null}
+                          {selectedLead.facebookUrl ? <a href={selectedLead.facebookUrl} target="_blank" rel="noreferrer" style={linkButton}>Facebook ↗</a> : null}
+                          {selectedLead.tiktokUrl ? <a href={selectedLead.tiktokUrl} target="_blank" rel="noreferrer" style={linkButton}>TikTok ↗</a> : null}
+                        </div>
+                      </div>
+                    ) : (
+                      <div style={{ fontSize: 12.5, color: '#4a5c6e', lineHeight: 1.6 }}>
+                        Use Instagram, Facebook, and TikTok as a social signal layer. This checks whether visible attention, promotion, and engagement are turning into a clear next step.
+                      </div>
+                    )}
+                  </div>
+
+                  <div style={{ background: '#0b1422', border: '1px solid #1a2b40', borderRadius: 10, padding: '12px 16px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+                      <div style={{ fontSize: 10, letterSpacing: 1.3, color: '#4a5c6e', textTransform: 'uppercase', fontWeight: 600 }}>Social Signal Layer</div>
+                      <button
+                        onClick={() => void runSocialSignals(selectedLead)}
+                        disabled={intelBusy === 'social-signals' || (!selectedLead.instagramUrl && !selectedLead.facebookUrl && !selectedLead.tiktokUrl)}
+                        style={{ ...chipButton, padding: '3px 10px', fontSize: 11 }}
+                      >
+                        {intelBusy === 'social-signals'
+                          ? 'Reading…'
+                          : selectedLead.socialSignals
+                            ? 'Refresh signals'
+                            : (!selectedLead.instagramUrl && !selectedLead.facebookUrl && !selectedLead.tiktokUrl)
+                              ? 'No socials'
+                              : 'Read socials'}
+                      </button>
+                    </div>
+                    {selectedLead.socialSignals ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <span style={pill(selectedLead.socialSignals.score >= 70 ? 'green' : selectedLead.socialSignals.score >= 45 ? 'amber' : 'neutral')}>
+                            {selectedLead.socialSignals.score}/100
+                          </span>
+                          <span style={pill(selectedLead.socialSignals.bestPlatform === 'instagram' ? 'blue' : selectedLead.socialSignals.bestPlatform === 'facebook' ? 'green' : selectedLead.socialSignals.bestPlatform === 'tiktok' ? 'amber' : 'neutral')}>
+                            {selectedLead.socialSignals.bestPlatform === 'none' ? 'context only' : `${selectedLead.socialSignals.bestPlatform} strongest`}
+                          </span>
+                          <span style={{ fontSize: 12.5, color: '#9fb0c9', lineHeight: 1.55 }}>{selectedLead.socialSignals.summary}</span>
+                        </div>
+                        {selectedLead.socialSignals.signals.length ? (
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 6 }}>
+                            {selectedLead.socialSignals.signals.slice(0, 4).map((signal) => (
+                              <div key={`${signal.platform}-${signal.label}`} style={{ background: '#070e1b', border: '1px solid #111d2e', borderRadius: 8, padding: '8px 10px' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginBottom: 4 }}>
+                                  <span style={{ fontSize: 12, color: '#c8d8ee', fontWeight: 700 }}>{signal.label}</span>
+                                  <span style={pill(signal.severity === 'high' ? 'red' : signal.severity === 'medium' ? 'amber' : 'neutral')}>{signal.platform}</span>
+                                </div>
+                                <div style={{ fontSize: 11.5, color: '#9fb0c9', lineHeight: 1.45, marginBottom: 4 }}>{signal.summary}</div>
+                                <div style={{ fontSize: 11, color: '#6a8aaa', lineHeight: 1.4 }}>{signal.evidence}</div>
+                              </div>
+                            ))}
+                          </div>
+                        ) : null}
+                        <div style={{ fontSize: 12, color: '#6f84a3', lineHeight: 1.55 }}>
+                          <strong style={{ color: '#9fb0c9' }}>Recommended angle:</strong> {selectedLead.socialSignals.recommendedAngle}
+                        </div>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          {selectedLead.instagramUrl ? <a href={selectedLead.instagramUrl} target="_blank" rel="noreferrer" style={linkButton}>Instagram ↗</a> : null}
+                          {selectedLead.facebookUrl ? <a href={selectedLead.facebookUrl} target="_blank" rel="noreferrer" style={linkButton}>Facebook ↗</a> : null}
+                          {selectedLead.tiktokUrl ? <a href={selectedLead.tiktokUrl} target="_blank" rel="noreferrer" style={linkButton}>TikTok ↗</a> : null}
+                        </div>
+                      </div>
+                    ) : (
+                      <div style={{ fontSize: 12.5, color: '#4a5c6e', lineHeight: 1.6 }}>
+                        Use Instagram, Facebook, and TikTok as a social signal layer. This checks whether visible attention, promotion, and engagement are turning into a clear next step.
+                      </div>
+                    )}
+                  </div>
+
                   {/* Sequence angles */}
                   <div style={{ background: '#0b1422', border: '1px solid #1a2b40', borderRadius: 10, padding: '12px 16px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 8 }}>
@@ -2052,6 +2417,14 @@ const inputStyle: React.CSSProperties = {
   boxSizing: 'border-box',
   outline: 'none',
   fontFamily: "'Inter', system-ui, sans-serif",
+};
+
+const miniLabelStyle: React.CSSProperties = {
+  fontSize: 10,
+  color: '#4a5c6e',
+  textTransform: 'uppercase',
+  letterSpacing: 1.1,
+  fontWeight: 700,
 };
 
 const primaryButton: React.CSSProperties = {
