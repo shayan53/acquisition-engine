@@ -453,6 +453,17 @@ export async function searchJobRoutes(app: FastifyInstance) {
           scanned: redditCandidates.length,
           resolved: matches.length,
           unresolved: skipped,
+          allMatches: matches.map((match) => ({
+            company: match.company,
+            ownerName: match.ownerName,
+            ownerTitle: match.ownerTitle || 'Owner',
+            phone: match.phone || null,
+            website: match.website || null,
+            address: match.address || null,
+            rating: match.rating || 0,
+            reviews: match.reviews || 0,
+            ownerEmail: match.ownerEmail || null,
+          })),
           topMatches: matches.slice(0, 5).map((match) => ({
             company: match.company,
             subreddit: match.candidate.subreddit,
@@ -608,6 +619,17 @@ export async function searchJobRoutes(app: FastifyInstance) {
         summary: {
           scanned: candidateTotal,
           resolved: resolved.length,
+          allMatches: resolved.map((item) => ({
+            company: item.company,
+            ownerName: item.ownerName,
+            ownerTitle: item.ownerTitle || 'Owner',
+            phone: item.phone || null,
+            website: item.website || null,
+            address: item.address || null,
+            rating: item.rating || 0,
+            reviews: item.reviews || 0,
+            ownerEmail: item.ownerEmail || null,
+          })),
           topMatches: resolved.slice(0, 6).map((item) => ({
             company: item.company,
             matchScore: item.matchScore,
