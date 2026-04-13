@@ -1,5 +1,5 @@
 import { env } from '../config/env.js';
-import { generateLeadPrep } from './anthropic.js';
+import { runAnthropicPrompt } from './anthropic.js';
 // National chains and franchises — not viable acquisition/consulting targets
 const CHAIN_BLOCKLIST = [
     "mcdonald's", "mcdonalds", "burger king", "subway", "starbucks", "dunkin", "chick-fil-a",
@@ -92,9 +92,11 @@ function normalizeBusiness(item, provider, location) {
     };
 }
 async function discoverWithAnthropic(input) {
+    // Cap at 15 to stay within token limits — larger batches truncate the JSON response
+    const safeCount = Math.min(input.leadCount, 15);
     const businessTarget = input.businessName?.trim()
         ? `Focus specifically on the business named "${input.businessName.trim()}" or similar businesses with that name.`
-        : `Find ${input.leadCount} different independently owned businesses.`;
+        : `Find ${safeCount} different independently owned businesses.`;
     const prompt = `Generate a list of ${input.leadCount} plausible small independently owned ${input.industry} businesses in ${input.location} for sales prospecting research. ${businessTarget}
 
 These are representative examples for outreach research — use realistic but illustrative data.
@@ -121,7 +123,8 @@ Respond with ONLY a valid JSON array, no explanation, no markdown, no code fence
     "ownerEmail": "owner@business.com"
   }
 ]`;
-    const text = await generateLeadPrep(prompt);
+    // Use higher token limit to prevent response truncation on larger batches
+    const text = await runAnthropicPrompt(prompt, 8000);
     // Strip markdown code fences if present
     const cleaned = text.replace(/```[a-z]*\n?/gi, '').trim();
     const match = cleaned.match(/\[[\s\S]*\]/);
@@ -131,6 +134,7 @@ Respond with ONLY a valid JSON array, no explanation, no markdown, no code fence
     const parsed = JSON.parse(match[0]);
     return parsed
         .map((item) => normalizeBusiness(item, 'anthropic', input.location))
+        .filter((b) => b && !isChainOrFranchise(b.company, b.reviews ?? 0))
         .filter(Boolean);
 }
 async function discoverWithGooglePlaces(input) {
