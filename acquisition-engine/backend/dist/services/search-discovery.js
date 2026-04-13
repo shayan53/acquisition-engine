@@ -1,5 +1,51 @@
 import { env } from '../config/env.js';
 import { generateLeadPrep } from './anthropic.js';
+// National chains and franchises — not viable acquisition/consulting targets
+const CHAIN_BLOCKLIST = [
+    "mcdonald's", "mcdonalds", "burger king", "subway", "starbucks", "dunkin", "chick-fil-a",
+    "taco bell", "wendy's", "domino's", "pizza hut", "papa john's", "kfc", "popeyes", "chipotle",
+    "panera", "five guys", "in-n-out", "jack in the box", "carl's jr", "del taco", "el pollo loco",
+    "little caesars", "wingstop", "raising cane's", "shake shack", "smashburger", "arby's", "sonic",
+    "hardee's", "whataburger", "panda express", "jersey mike's", "jimmy john's", "firehouse subs",
+    "buffalo wild wings", "hooters", "denny's", "ihop", "waffle house", "applebee's", "chili's",
+    "tgi friday", "olive garden", "red lobster", "red robin", "outback steakhouse", "cheesecake factory",
+    "pf chang", "cracker barrel", "golden corral", "dave & buster", "chuck e. cheese", "texas roadhouse",
+    "longhorn steakhouse", "ruth's chris", "morton's", "california pizza kitchen", "bonefish grill",
+    "peet's coffee", "coffee bean", "dutch bros", "7 brew", "caribou coffee", "tim hortons", "krispy kreme",
+    "autozone", "o'reilly", "napa auto", "advance auto", "jiffy lube", "valvoline", "midas", "meineke",
+    "firestone", "pep boys", "take 5 oil", "maaco", "aamco", "goodyear", "les schwab", "discount tire",
+    "caliber collision", "service king", "safelite",
+    "walmart", "target", "costco", "sam's club", "home depot", "lowe's", "cvs", "walgreens", "rite aid",
+    "7-eleven", "circle k", "wawa", "trader joe's", "whole foods", "safeway", "kroger", "ralphs",
+    "albertsons", "vons", "sprouts", "aldi", "publix", "wegmans", "meijer", "heb", "winco",
+    "dollar tree", "dollar general", "family dollar", "five below", "ross", "tj maxx", "marshalls",
+    "burlington", "big lots", "nordstrom", "macy's", "jcpenney", "kohl's", "bloomingdale's",
+    "bed bath", "best buy", "staples", "office depot", "petco", "petsmart", "michaels", "hobby lobby",
+    "sephora", "ulta", "bath & body works", "victoria's secret", "lush", "the body shop", "aveda",
+    "great clips", "sport clips", "supercuts", "cost cutters", "fantastic sam", "hair cuttery",
+    "floyd's barbershop", "european wax center", "drybar",
+    "h&m", "zara", "forever 21", "gap", "old navy", "banana republic", "j.crew", "uniqlo", "express",
+    "hollister", "abercrombie", "american eagle", "urban outfitters", "anthropologie", "hot topic",
+    "foot locker", "dsw", "famous footwear", "journeys",
+    "h&r block", "jackson hewitt", "liberty tax",
+    "planet fitness", "la fitness", "24 hour fitness", "anytime fitness", "gold's gym", "equinox",
+    "crunch fitness", "orange theory", "orangetheory", "f45", "pure barre", "cyclebar", "solidcore",
+    "lifetime fitness", "snap fitness", "blink fitness",
+    "marriott", "hilton", "hyatt", "sheraton", "westin", "courtyard", "hampton inn", "holiday inn",
+    "best western", "comfort inn", "days inn", "super 8", "motel 6", "four seasons", "ritz-carlton",
+    "fedex", "ups store", "usps", "the ups store", "at&t", "verizon", "t-mobile", "sprint",
+    "apple store", "microsoft store", "gamestop", "mattress firm", "sleep number", "ashley furniture",
+    "rooms to go", "kmart", "sears",
+];
+const CHAIN_REVIEW_THRESHOLD = 800;
+export function isChainOrFranchise(name, reviews = 0) {
+    const lower = name.toLowerCase();
+    if (reviews > CHAIN_REVIEW_THRESHOLD)
+        return true;
+    if (/[#]\s*\d{3,}/.test(lower) || /\bstore\s+\d+\b/.test(lower))
+        return true;
+    return CHAIN_BLOCKLIST.some(chain => lower.includes(chain));
+}
 function resolveSearchProvider() {
     const configured = String(env.searchProvider || '').trim().toLowerCase();
     if (configured === 'google_places' && env.googlePlacesApiKey) {
@@ -105,6 +151,11 @@ async function discoverWithGooglePlaces(input) {
     }
     const results = Array.isArray(data.results) ? data.results : [];
     return results
+        .filter((place) => {
+        const name = String(place.name || '');
+        const reviews = place.user_ratings_total == null ? 0 : Number(place.user_ratings_total);
+        return !isChainOrFranchise(name, reviews);
+    })
         .slice(0, input.leadCount)
         .map((place) => normalizeBusiness({
         company: String(place.name || ''),
@@ -137,6 +188,11 @@ async function discoverWithSerpApi(input) {
     }
     const results = Array.isArray(data.local_results) ? data.local_results : [];
     return results
+        .filter((place) => {
+        const name = String(place.title || '');
+        const reviews = place.reviews == null ? 0 : Number(place.reviews);
+        return !isChainOrFranchise(name, reviews);
+    })
         .slice(0, input.leadCount)
         .map((place) => normalizeBusiness({
         company: String(place.title || ''),
