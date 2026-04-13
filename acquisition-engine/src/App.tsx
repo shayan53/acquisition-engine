@@ -5,7 +5,7 @@ type TabId = 'leads' | 'pipeline' | 'prep' | 'settings';
 type LeadStage = 'New' | 'Researching' | 'Ready' | 'Contacted' | 'Meeting' | 'Pitched' | 'Closed';
 type PrepStatus = 'queued' | 'ready' | 'generated';
 type EnrichmentStatus = 'pending' | 'partial' | 'complete';
-type CrmStatus = 'not-sent' | 'ready-to-sync' | 'synced';
+type CrmStatus = 'review-needed' | 'approved-to-sync' | 'ready-to-sync' | 'synced' | 'rejected';
 
 type ActivityEntry = {
   id: string;
@@ -121,6 +121,8 @@ type SignalScanPreview = {
   fitScore: number;
   contactScore: number;
   timingScore: number;
+  independentBusinessScore: number;
+  independentBusinessReasons: string[];
   matchedReasons: string[];
   suppressionReasons: string[];
   sourceSignals: SignalSourceEvidence[];
@@ -145,6 +147,8 @@ type RedditIntentRecord = {
   intentScore: number;
   intentConfidence: number;
   matchScore: number;
+  entityConfidence?: number;
+  entityEvidence?: string[];
   matchedReasons: string[];
   createdAt: string;
 };
@@ -177,6 +181,8 @@ type QuoraIntentRecord = {
 
 type CrossSourceIntel = {
   matchScore: number;
+  entityConfidence?: number;
+  entityEvidence?: string[];
   matchedReasons: string[];
   marketplace: {
     platform: 'doordash' | 'ubereats' | 'postmates';
@@ -302,6 +308,8 @@ type Lead = {
   pitch?: string;
   crmContactId?: string;
   crmOpportunityId?: string;
+  reviewStatusReason?: string;
+  reviewStatusNotes?: string;
   createdAt: string;
   updatedAt: string;
   lastContactedAt?: string;
@@ -324,7 +332,6 @@ const STAGE_COLORS: Record<LeadStage, string> = {
 const STORAGE_KEYS = {
   leads: 'cc_acq_leads_v2',
   searches: 'cc_acq_saved_searches_v2',
-  apiKey: 'cc_acq_anthropic_key_v2',
 };
 
 function uid() {
@@ -348,39 +355,6 @@ function save(key: string, value: unknown) {
   }
 }
 
-function normalize(value: string) {
-  return value.toLowerCase().replace(/[^a-z0-9]/g, '');
-}
-
-function leadKey(company: string, location: string) {
-  return `${normalize(company)}::${normalize(location)}`;
-}
-
-function domainOf(website: string, company: string) {
-  if (!website || website === 'Not listed') return `${normalize(company) || 'business'}.com`;
-  return website.replace(/https?:\/\/(www\.)?/i, '').split('/')[0] || `${normalize(company) || 'business'}.com`;
-}
-
-function extractFirstName(name: string) {
-  return (name.split(' ')[0] || 'owner').toLowerCase().replace(/[^a-z]/g, '') || 'owner';
-}
-
-function derivePrep(lead: Pick<Lead, 'industry' | 'company' | 'revenue' | 'rating' | 'reviews'>) {
-  const lowerIndustry = lead.industry.toLowerCase();
-  const angle = lowerIndustry.includes('restaurant')
-    ? 'margin leakage, menu engineering, repeat visit flow'
-    : lowerIndustry.includes('hvac')
-      ? 'lead response speed, close rate, pricing discipline'
-      : lowerIndustry.includes('dental')
-        ? 'case acceptance, recall flow, pricing confidence'
-        : 'pricing, conversion, follow-up, and wasted spend';
-
-  return {
-    prepSummary: `${lead.company} looks like a viable SMB lead. Focus first on ${angle}. Revenue band is ${lead.revenue || 'unknown'}, with ${lead.reviews || 0} public reviews${lead.rating ? ` and a ${lead.rating} rating` : ''}.`,
-    outreachAngle: `Lead with one concrete observation about ${angle} inside a ${lead.industry} business, then narrow to one first-step conversation.`,
-  };
-}
-
 function buildDefaultEmail(lead: Lead) {
   const first = lead.ownerName.split(' ')[0] || 'there';
   return {
@@ -395,27 +369,18 @@ Shayan`,
   };
 }
 
-async function callAnthropic(apiKey: string, prompt: string, maxTokens = 1800) {
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': apiKey,
-      'anthropic-version': '2023-06-01',
-      'anthropic-dangerous-direct-browser-access': 'true',
-    },
-    body: JSON.stringify({
-      model: 'claude-sonnet-4-6',
-      max_tokens: maxTokens,
-      messages: [{ role: 'user', content: prompt }],
-    }),
-  });
+function crmStatusLabel(status: CrmStatus) {
+  if (status === 'synced') return '✓ Synced';
+  if (status === 'approved-to-sync' || status === 'ready-to-sync') return 'Approved';
+  if (status === 'rejected') return 'Rejected';
+  return 'Needs review';
+}
 
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data?.error?.message || data?.error || 'Anthropic request failed');
-  }
-  return String(data?.content?.[0]?.text || '');
+function crmStatusTone(status: CrmStatus) {
+  if (status === 'synced') return 'green';
+  if (status === 'approved-to-sync' || status === 'ready-to-sync') return 'blue';
+  if (status === 'rejected') return 'red';
+  return 'amber';
 }
 
 function normalizeSavedSearch(item: Partial<SavedSearch> & Record<string, unknown>): SavedSearch {
@@ -433,7 +398,6 @@ function normalizeSavedSearch(item: Partial<SavedSearch> & Record<string, unknow
 
 function App() {
   const [tab, setTab] = useState<TabId>('leads');
-  const [apiKey, setApiKey] = useState('');
   const [leads, setLeads] = useState<Lead[]>([]);
   const [savedSearches, setSavedSearches] = useState<SavedSearch[]>([]);
   const [industry, setIndustry] = useState('');
@@ -471,12 +435,11 @@ function App() {
   const [redditSummary, setRedditSummary] = useState<RedditIntentSummary | null>(null);
   const [crossSourceScanning, setCrossSourceScanning] = useState(false);
   const [crossSourceSummary, setCrossSourceSummary] = useState<CrossSourceSummary | null>(null);
+  const [reviewReasonFilter, setReviewReasonFilter] = useState<'all' | 'chain' | 'bad-fit' | 'weak-contact' | 'low-confidence' | 'other'>('all');
 
   useEffect(() => {
-    setApiKey(load(STORAGE_KEYS.apiKey, ''));
     void hydrateFromBackend();
   }, []);
-  useEffect(() => { save(STORAGE_KEYS.apiKey, apiKey); }, [apiKey]);
 
   async function hydrateFromBackend() {
     try {
@@ -555,34 +518,6 @@ function App() {
   function intelRefreshMessage(lead: Lead) {
     if (!latestIntelDate(lead)) return `${lead.company} has no saved sales intelligence yet. Sync anyway?`;
     return `${lead.company}'s sales intelligence is over 30 days old or missing generated dates. Sync anyway?`;
-  }
-
-  function mergeLeads(incoming: Lead[]) {
-    setLeads((current) => {
-      const map = new Map(current.map((lead) => [leadKey(lead.company, lead.address), lead]));
-      for (const lead of incoming) {
-        const key = leadKey(lead.company, lead.address);
-        const existing = map.get(key);
-        map.set(key, existing ? {
-          ...existing,
-          ...lead,
-          id: existing.id,
-          notes: existing.notes || lead.notes,
-          stage: existing.stage,
-          lastContactedAt: existing.lastContactedAt,
-          crmStatus: existing.crmStatus,
-          activityLog: existing.activityLog,
-          updatedAt: new Date().toISOString(),
-        } : lead);
-      }
-      const merged = Array.from(map.values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-      void apiPost<{ items: Lead[] }>('/api/leads/bulk-upsert', { items: merged }).then((result) => {
-        setLeads(result.items || merged);
-      }).catch(() => {
-        save(STORAGE_KEYS.leads, merged);
-      });
-      return merged;
-    });
   }
 
   function appendActivity(lead: Lead, entry: Omit<ActivityEntry, 'id' | 'createdAt'>): Lead {
@@ -678,116 +613,9 @@ function App() {
         return;
       }
 
-      if (!apiKey.trim()) {
-        showToast('Add your Anthropic API key in Settings before running search.', 'warn');
-        setTab('settings');
-        return;
-      }
-
-      const businessTarget = useBusinessName.trim()
-        ? `Focus specifically on the business named "${useBusinessName.trim()}" or similar businesses with that name.`
-        : `Find ${useCount} different independently owned businesses.`;
-
-      const prompt = `List ${useCount} small to mid-size independently owned ${useIndustry} businesses in ${useLocation} with estimated annual revenue between $500K and $10M. ${businessTarget}
-
-IMPORTANT RULES:
-- NO large corporations, national chains, franchises, or publicly traded companies
-- ONLY small independent or locally owned businesses
-- ONLY businesses where you know the real owner or decision maker name
-- Target businesses with estimated revenue between $500K and $10M only
-
-Respond with ONLY a JSON array.
-
-Format:
-[
-  {
-    "company": "Business Name",
-    "ownerName": "Owner Name",
-    "ownerTitle": "Owner",
-    "phone": "(305) 555-1234",
-    "website": "https://business.com",
-    "address": "Street, City, State ZIP",
-    "rating": 4.7,
-    "reviews": 203,
-    "revenue": "$1M–$3M",
-    "ownerEmail": "owner@business.com"
-  }
-
-]`;
-
-      const text = await callAnthropic(apiKey, prompt, 5000);
-      const match = text.match(/\[[\s\S]*\]/);
-      if (!match) throw new Error('No leads returned. Try narrowing the search.');
-      const parsed = JSON.parse(match[0]) as any[];
-
-      const searchId = searchOverride?.id || uid();
-      const now = new Date().toISOString();
-      const newLeads: Lead[] = parsed
-        .filter((entry) => entry.ownerName && entry.company)
-        .map((entry) => {
-          const website = entry.website || 'Not listed';
-          const domain = domainOf(website, entry.company);
-          const firstName = extractFirstName(entry.ownerName);
-          const prep = derivePrep({
-            industry: useIndustry,
-            company: entry.company,
-            revenue: entry.revenue || (entry.reviews > 300 ? '$3M–$7M' : entry.reviews > 100 ? '$1M–$3M' : '$500K–$1M'),
-            rating: Number(entry.rating || 0),
-            reviews: Number(entry.reviews || 0),
-          });
-
-          return {
-            id: uid(),
-            searchId,
-            ownerName: entry.ownerName,
-            ownerTitle: entry.ownerTitle || 'Owner',
-            company: entry.company,
-            industry: useIndustry,
-            phone: entry.phone || 'Not listed',
-            website,
-            address: entry.address || useLocation,
-            rating: Number(entry.rating || 0),
-            reviews: Number(entry.reviews || 0),
-            revenue: entry.revenue || (entry.reviews > 300 ? '$3M–$7M' : entry.reviews > 100 ? '$1M–$3M' : '$500K–$1M'),
-            stage: 'Ready',
-            notes: '',
-            googleMapsUrl: `https://www.google.com/maps/search/${encodeURIComponent(`${entry.company} ${useLocation}`)}`,
-            linkedinSearch: `https://www.google.com/search?q=site:linkedin.com+${encodeURIComponent(`${entry.ownerName} ${entry.company}`)}`,
-            apolloSearch: `https://app.apollo.io/#/people?q_keywords=${encodeURIComponent(`${entry.ownerName} ${entry.company}`)}`,
-            ownerEmail: entry.ownerEmail || `${firstName}@${domain}`,
-            instagramUrl: '',
-            tiktokUrl: '',
-            facebookUrl: '',
-            linkedinUrl: '',
-            socialsScraped: false,
-            enrichmentStatus: website !== 'Not listed' ? 'partial' : 'pending',
-            prepStatus: 'ready',
-            crmStatus: 'ready-to-sync',
-            prepSummary: prep.prepSummary,
-            outreachAngle: prep.outreachAngle,
-            createdAt: now,
-            updatedAt: now,
-            activityLog: [
-              {
-                id: uid(),
-                type: 'search_run',
-                text: `Added from ${useIndustry} search in ${useLocation}.`,
-                createdAt: now,
-              },
-            ],
-          };
-        });
-
-      mergeLeads(newLeads);
-      setSelectedLeadId((current) => current || newLeads[0]?.id || '');
-      setTab('prep');
-
-      if (searchOverride) {
-        const nextSearches = savedSearches.map((item) => item.id === searchOverride.id ? { ...item, lastRunAt: now } : item);
-        setSavedSearches(nextSearches);
-        if (!backendReady) save(STORAGE_KEYS.searches, nextSearches);
-      }
-      showToast(`Loaded ${newLeads.length} leads into the queue.`);
+      showToast('Backend connection is required for AI-powered search. Keep ANTHROPIC_API_KEY on the backend only.', 'warn');
+      setTab('settings');
+      return;
     } catch (error: any) {
       showToast(error?.message || 'Search failed.', 'warn');
     } finally {
@@ -1009,6 +837,48 @@ Format:
     });
   }
 
+  function approveLeadForCrm(lead: Lead) {
+    updateLead(lead.id, appendActivity({ ...lead, crmStatus: 'approved-to-sync' }, { type: 'synced', text: 'Approved for CRM sync after operator review.' }));
+    showToast(`${lead.company} approved for CRM sync.`);
+  }
+
+  function classifyReviewReason(lead: Lead): Lead['reviewStatusReason'] {
+    const scanReasons = lead.signalScan?.matchedReasons || [];
+    const independentReasons = lead.signalScan && 'independentBusinessReasons' in (lead.signalScan as Record<string, unknown>)
+      ? ((lead.signalScan as unknown as { independentBusinessReasons?: string[] }).independentBusinessReasons || [])
+      : [];
+    const lower = [...scanReasons, ...independentReasons, lead.notes || ''].join(' ').toLowerCase();
+    if (/chain|franchise|corporate/.test(lower)) return 'chain';
+    if (/contact|email|phone/.test(lower)) return 'weak-contact';
+    if (/confidence|unclear|match/.test(lower)) return 'low-confidence';
+    if (/fit|industry|geo|location/.test(lower)) return 'bad-fit';
+    return 'other';
+  }
+
+  function rejectLeadForCrm(lead: Lead) {
+    const suggested: NonNullable<Lead['reviewStatusReason']> = classifyReviewReason(lead) || 'other';
+    const validReasons: NonNullable<Lead['reviewStatusReason']>[] = ['chain', 'bad-fit', 'weak-contact', 'low-confidence', 'other'];
+    const input = window.prompt(
+      `Reject ${lead.company} for CRM sync.\nEnter one reason: chain, bad-fit, weak-contact, low-confidence, other`,
+      suggested,
+    );
+    if (input == null) return;
+    const normalized = input.trim().toLowerCase();
+    const reason = validReasons.find((value) => value === normalized) || suggested;
+    updateLead(
+      lead.id,
+      appendActivity(
+        { ...lead, crmStatus: 'rejected', reviewStatusReason: reason },
+        { type: 'synced', text: `Rejected from CRM sync during operator review (${reason}).` },
+      ),
+    );
+    showToast(`${lead.company} removed from CRM sync queue.`);
+  }
+
+  function canSyncLead(lead: Lead) {
+    return lead.crmStatus === 'approved-to-sync' || lead.crmStatus === 'ready-to-sync';
+  }
+
   function markContacted(lead: Lead) {
     setLeads((current) => {
       const nextLeads = current.map((item) => item.id === lead.id
@@ -1026,6 +896,10 @@ Format:
   }
 
   function markSyncedToCrm(lead: Lead) {
+    if (!canSyncLead(lead)) {
+      showToast('Approve this lead for CRM first.', 'warn');
+      return;
+    }
     if (needsIntelRefresh(lead) && !window.confirm(intelRefreshMessage(lead))) {
       showToast('Sync paused. Refresh intelligence first.', 'warn');
       return;
@@ -1034,7 +908,7 @@ Format:
       void apiPost<{ lead: Lead | null; crmContactId?: string; crmOpportunityId?: string }>(`/api/leads/${lead.id}/sync-crm`, {
         createOpportunity: true,
       }).then((result) => {
-        if (result.lead) {
+      if (result.lead) {
           setLeads((current) => current.map((item) => item.id === lead.id ? result.lead as Lead : item));
         }
         showToast(result.crmOpportunityId ? `${lead.company} synced to CRM with opportunity created.` : `${lead.company} synced to CRM.`);
@@ -1068,6 +942,10 @@ Format:
     for (const id of Array.from(selectedLeadIds)) {
       const lead = leads.find((l) => l.id === id);
       if (!lead || lead.crmStatus === 'synced') continue;
+      if (!canSyncLead(lead)) {
+        failed++;
+        continue;
+      }
       if (needsIntelRefresh(lead) && !window.confirm(intelRefreshMessage(lead))) {
         failed++;
         continue;
@@ -1087,6 +965,46 @@ Format:
     showToast(failed > 0 ? `${succeeded} synced, ${failed} failed.` : `${succeeded} leads synced to CRM.`);
   }
 
+  function bulkApproveForCrm() {
+    if (selectedLeadIds.size === 0) return;
+    setLeads((current) => {
+      const nextLeads = current.map((lead) =>
+        selectedLeadIds.has(lead.id) && lead.crmStatus !== 'synced'
+          ? appendActivity({ ...lead, crmStatus: 'approved-to-sync' }, { type: 'synced', text: 'Approved for CRM sync in bulk review.' })
+          : lead,
+      );
+      if (backendReady) {
+        nextLeads.filter((lead) => selectedLeadIds.has(lead.id)).forEach((lead) => {
+          void apiPatch(`/api/leads/${lead.id}`, lead).catch(() => {});
+        });
+      } else {
+        save(STORAGE_KEYS.leads, nextLeads);
+      }
+      return nextLeads;
+    });
+    showToast(`${selectedLeadIds.size} leads approved for CRM sync.`);
+  }
+
+  function bulkRejectForCrm() {
+    if (selectedLeadIds.size === 0) return;
+    setLeads((current) => {
+      const nextLeads = current.map((lead) =>
+        selectedLeadIds.has(lead.id) && lead.crmStatus !== 'synced'
+          ? appendActivity({ ...lead, crmStatus: 'rejected', reviewStatusReason: classifyReviewReason(lead) }, { type: 'synced', text: `Rejected from CRM sync in bulk review (${classifyReviewReason(lead)}).` })
+          : lead,
+      );
+      if (backendReady) {
+        nextLeads.filter((lead) => selectedLeadIds.has(lead.id)).forEach((lead) => {
+          void apiPatch(`/api/leads/${lead.id}`, lead).catch(() => {});
+        });
+      } else {
+        save(STORAGE_KEYS.leads, nextLeads);
+      }
+      return nextLeads;
+    });
+    showToast(`${selectedLeadIds.size} leads rejected from CRM sync.`);
+  }
+
   async function generateAI(lead: Lead) {
     setAiBusy(true);
     try {
@@ -1101,58 +1019,9 @@ Format:
         return;
       }
 
-      if (!apiKey.trim()) {
-        showToast('Add your Anthropic API key in Settings first.', 'warn');
-        setTab('settings');
-        return;
-      }
-
-      setAiScript('');
-      setAiPitch('');
-      const prompt = `You are Shayan Alimohammadi of Clarity Capital Consulting.
-
-Company: ${lead.company}
-Owner: ${lead.ownerName}, ${lead.ownerTitle}
-Industry: ${lead.industry}
-Location: ${lead.address}
-Revenue band: ${lead.revenue}
-Angle: ${lead.outreachAngle}
-
-Write:
-1. A 45-second founder-to-founder cold call script.
-2. A concise founder-to-founder outreach pitch.
-
-Rules:
-- direct, valuable, concise
-- no hype
-- no buzzwords
-- no generic compliments
-- focus on likely margin leaks, wasted spend, follow-through, pricing, or conversion
-
-Format exactly:
-SCRIPT:
-[script]
-
-PITCH:
-[pitch]`;
-
-      const text = await callAnthropic(apiKey, prompt, 1500);
-      const scriptMatch = text.match(/SCRIPT:\n([\s\S]*?)(?=\n\nPITCH:)/);
-      const pitchMatch = text.match(/PITCH:\n([\s\S]*)$/);
-      setAiScript(scriptMatch?.[1]?.trim() || text.trim());
-      setAiPitch(pitchMatch?.[1]?.trim() || '');
-      setLeads((current) => {
-        const nextLeads = current.map((item) => item.id === lead.id
-        ? appendActivity({ ...item, prepStatus: 'generated', crmStatus: item.crmStatus === 'not-sent' ? 'ready-to-sync' : item.crmStatus }, { type: 'prep_generated', text: 'Generated tailored call script and pitch.' })
-        : item);
-        const updated = nextLeads.find((item) => item.id === lead.id);
-        if (updated && backendReady) {
-          void apiPatch(`/api/leads/${lead.id}`, updated).catch(() => {});
-        } else {
-          save(STORAGE_KEYS.leads, nextLeads);
-        }
-        return nextLeads;
-      });
+      showToast('AI prep requires the backend so your Anthropic key stays server-side.', 'warn');
+      setTab('settings');
+      return;
     } catch (error: any) {
       showToast(error?.message || 'AI generation failed.', 'warn');
     } finally {
@@ -1266,8 +1135,9 @@ PITCH:
   const filteredLeads = useMemo(() => leads.filter((lead) => {
     if (stageFilter !== 'All' && lead.stage !== stageFilter) return false;
     if (crmFilter !== 'all' && lead.crmStatus !== crmFilter) return false;
+    if (reviewReasonFilter !== 'all' && lead.reviewStatusReason !== reviewReasonFilter) return false;
     return true;
-  }), [leads, stageFilter, crmFilter]);
+  }), [leads, stageFilter, crmFilter, reviewReasonFilter]);
 
   const workingQueue = useMemo(() => prepQueue.filter((lead) => {
     if (queueFilter === 'ready') return lead.stage === 'Ready';
@@ -1527,13 +1397,19 @@ PITCH:
                                 <div style={{ fontSize: 13, color: '#ddeeff', fontWeight: 700 }}>{item.ownerName || item.company}</div>
                                 <div style={{ fontSize: 11.5, color: '#4a7abf' }}>{item.company}</div>
                               </div>
-                              <span style={pill(item.opportunityScore >= 75 ? 'green' : item.opportunityScore >= 62 ? 'amber' : 'neutral')}>score {item.opportunityScore}</span>
+                              <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                                <span style={pill(item.opportunityScore >= 75 ? 'green' : item.opportunityScore >= 62 ? 'amber' : 'neutral')}>score {item.opportunityScore}</span>
+                                <span style={pill(item.independentBusinessScore >= 75 ? 'green' : item.independentBusinessScore >= 55 ? 'amber' : 'neutral')}>independent {item.independentBusinessScore}</span>
+                              </div>
                             </div>
                             <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 5 }}>
                               {item.matchedReasons.slice(0, 3).map((reason) => <span key={reason} style={pill('neutral')}>{reason}</span>)}
                             </div>
                             <div style={{ fontSize: 11.5, color: '#6a8aaa', lineHeight: 1.45 }}>
                               {item.sourceSignals[0]?.summary || 'Qualified by stacked signal filters.'}
+                            </div>
+                            <div style={{ marginTop: 6, display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                              {item.independentBusinessReasons.slice(0, 2).map((reason) => <span key={reason} style={pill('neutral')}>{reason}</span>)}
                             </div>
                           </div>
                         ))}
@@ -1544,14 +1420,43 @@ PITCH:
                   <div style={{ background: '#08111f', border: '1px solid #11253f', borderRadius: 10, padding: '10px 12px' }}>
                     <div style={{ fontSize: 10, color: '#4a5c6e', textTransform: 'uppercase', letterSpacing: 1.1, fontWeight: 700, marginBottom: 8 }}>Suppression reasons</div>
                     {signalSummary.topSuppressionReasons.length ? (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-                        {signalSummary.topSuppressionReasons.map((item) => (
-                          <div key={item.reason} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, background: '#091523', border: '1px solid #11253f', borderRadius: 8, padding: '8px 10px' }}>
-                            <span style={{ fontSize: 12, color: '#b9cde8' }}>{item.reason}</span>
-                            <span style={{ fontSize: 12, color: '#f5a524', fontWeight: 700 }}>{item.count}</span>
+                      <>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                          {signalSummary.topSuppressionReasons.map((item) => (
+                            <div key={item.reason} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, background: '#091523', border: '1px solid #11253f', borderRadius: 8, padding: '8px 10px' }}>
+                              <span style={{ fontSize: 12, color: '#b9cde8' }}>{item.reason}</span>
+                              <span style={{ fontSize: 12, color: '#f5a524', fontWeight: 700 }}>{item.count}</span>
+                            </div>
+                          ))}
+                        </div>
+                        {signalSummary.suppressedItems.length ? (
+                          <div style={{ marginTop: 10 }}>
+                            <div style={{ fontSize: 10, color: '#4a5c6e', textTransform: 'uppercase', letterSpacing: 1.1, fontWeight: 700, marginBottom: 8 }}>Top suppressed leads</div>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                              {signalSummary.suppressedItems.slice(0, 3).map((item) => (
+                                <div key={`${item.company}-${item.ownerName}-suppressed`} style={{ background: '#091523', border: '1px solid #11253f', borderRadius: 8, padding: '9px 10px' }}>
+                                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, marginBottom: 4 }}>
+                                    <div>
+                                      <div style={{ fontSize: 13, color: '#ddeeff', fontWeight: 700 }}>{item.ownerName || item.company}</div>
+                                      <div style={{ fontSize: 11.5, color: '#4a7abf' }}>{item.company}</div>
+                                    </div>
+                                    <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                                      <span style={pill('amber')}>score {item.opportunityScore}</span>
+                                      <span style={pill(item.independentBusinessScore >= 55 ? 'amber' : 'neutral')}>independent {item.independentBusinessScore}</span>
+                                    </div>
+                                  </div>
+                                  <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 5 }}>
+                                    {item.suppressionReasons.slice(0, 3).map((reason) => <span key={reason} style={pill('neutral')}>{reason}</span>)}
+                                  </div>
+                                  <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                                    {item.independentBusinessReasons.slice(0, 2).map((reason) => <span key={reason} style={pill('neutral')}>{reason}</span>)}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
                           </div>
-                        ))}
-                      </div>
+                        ) : null}
+                      </>
                     ) : (
                       <div style={{ fontSize: 12, color: '#6a8aaa', lineHeight: 1.5 }}>No suppression reasons yet. Run a scan to see why candidates were filtered out.</div>
                     )}
@@ -1746,6 +1651,12 @@ PITCH:
                   <button onClick={() => void bulkGeneratePrep()} disabled={bulkSyncing} style={{ ...bulkBtn, background: '#0d1e38', borderColor: '#1e3a6e', color: '#7abaff' }}>
                     {bulkSyncing ? '…' : 'Generate Prep'}
                   </button>
+                  <button onClick={bulkApproveForCrm} disabled={bulkSyncing} style={{ ...bulkBtn, background: '#102233', borderColor: '#24508a', color: '#8cc1ff' }}>
+                    Approve for CRM
+                  </button>
+                  <button onClick={bulkRejectForCrm} disabled={bulkSyncing} style={{ ...bulkBtn, background: '#301419', borderColor: '#7b3539', color: '#ff9ca3' }}>
+                    Reject
+                  </button>
                   <button onClick={() => void bulkSyncToCrm()} disabled={bulkSyncing} style={{ ...bulkBtn, background: '#0d1e38', borderColor: '#1e3a6e', color: '#7abaff' }}>
                     {bulkSyncing ? 'Syncing…' : 'Sync to CRM'}
                   </button>
@@ -1763,10 +1674,23 @@ PITCH:
               </select>
               <select value={crmFilter} onChange={(e) => setCrmFilter(e.target.value as 'all' | CrmStatus)} style={{ ...inputStyle, padding: '6px 10px', fontSize: 12, background: '#070e1b', border: '1px solid #1a2b40' }}>
                 <option value="all">All CRM states</option>
+                <option value="review-needed">Needs review</option>
+                <option value="approved-to-sync">Approved</option>
                 <option value="ready-to-sync">CRM ready</option>
                 <option value="synced">Synced</option>
-                <option value="not-sent">Not sent</option>
+                <option value="rejected">Rejected</option>
               </select>
+              <select value={reviewReasonFilter} onChange={(e) => setReviewReasonFilter(e.target.value as typeof reviewReasonFilter)} style={{ ...inputStyle, padding: '6px 10px', fontSize: 12, background: '#070e1b', border: '1px solid #1a2b40' }}>
+                <option value="all">All review reasons</option>
+                <option value="chain">Chain / franchise</option>
+                <option value="bad-fit">Bad fit</option>
+                <option value="weak-contact">Weak contact path</option>
+                <option value="low-confidence">Low confidence</option>
+                <option value="other">Other</option>
+              </select>
+              {crmFilter === 'review-needed' ? (
+                <span style={{ ...pill('amber'), marginLeft: 2 }}>Review queue active</span>
+              ) : null}
               <button
                 onClick={() => {
                   if (selectedLeadIds.size === filteredLeads.length && filteredLeads.length > 0) setSelectedLeadIds(new Set());
@@ -1871,16 +1795,15 @@ PITCH:
                       {/* Stage + CRM pills */}
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                         <span style={pill(lead.stage === 'Ready' || lead.stage === 'Closed' ? 'green' : lead.stage === 'Meeting' || lead.stage === 'Pitched' ? 'amber' : lead.stage === 'Contacted' ? 'blue' : 'neutral')}>{lead.stage}</span>
-                        {lead.crmStatus !== 'not-sent' ? (
-                          <span style={pill(lead.crmStatus === 'synced' ? 'green' : 'blue')}>
-                            {lead.crmStatus === 'synced' ? '✓ Synced' : 'CRM ready'}
-                          </span>
-                        ) : null}
+                        <span style={pill(crmStatusTone(lead.crmStatus))}>{crmStatusLabel(lead.crmStatus)}</span>
+                        {lead.reviewStatusReason ? <span style={pill('neutral')}>{lead.reviewStatusReason}</span> : null}
                       </div>
 
                       {/* Actions */}
                       <div style={{ display: 'flex', gap: 4, alignItems: 'center', justifyContent: 'flex-end' }}>
                         <button onClick={() => { setSelectedLeadId(lead.id); setTab('prep'); }} style={rowActionBtn}>Prep →</button>
+                        {lead.crmStatus !== 'synced' && lead.crmStatus !== 'approved-to-sync' && lead.crmStatus !== 'ready-to-sync' ? <button onClick={() => approveLeadForCrm(lead)} style={rowActionBtn}>Approve</button> : null}
+                        {lead.crmStatus !== 'synced' && lead.crmStatus !== 'rejected' ? <button onClick={() => rejectLeadForCrm(lead)} style={{ ...rowActionBtn, color: '#ff9ca3', borderColor: '#7b3539' }}>Reject</button> : null}
                         {lead.crmStatus !== 'synced' ? <button onClick={() => markSyncedToCrm(lead)} style={rowActionBtn}>Sync</button> : null}
                         <a href={lead.apolloSearch} target="_blank" rel="noreferrer" style={rowLinkBtn}>Apollo ↗</a>
                         <a href={lead.googleMapsUrl} target="_blank" rel="noreferrer" style={rowLinkBtn}>Maps ↗</a>
@@ -1906,6 +1829,8 @@ PITCH:
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 14px', background: '#0d1e38', border: '1px solid #28466f', borderRadius: 10 }}>
                   <span style={{ fontSize: 12, color: '#eef4ff', fontWeight: 600 }}>{selectedLeadIds.size} selected</span>
                   <div style={{ width: 1, height: 14, background: '#1b2b45' }} />
+                  <button onClick={bulkApproveForCrm} style={bulkBtn}>Approve</button>
+                  <button onClick={bulkRejectForCrm} style={{ ...bulkBtn, color: '#ff9ca3', borderColor: '#7b3539' }}>Reject</button>
                   <button onClick={() => void bulkSyncToCrm()} disabled={bulkSyncing} style={bulkBtn}>{bulkSyncing ? 'Syncing…' : 'Sync to CRM'}</button>
                   <button onClick={bulkMarkContacted} style={bulkBtn}>Mark Contacted</button>
                   <button onClick={() => setSelectedLeadIds(new Set())} style={{ ...bulkBtn, color: '#4a5c6e', borderColor: 'transparent' }}>✕ Clear</button>
@@ -1983,8 +1908,6 @@ PITCH:
                         </div>
                       ) : stageLeads.map((lead) => {
                         const selected = selectedLeadIds.has(lead.id);
-                        const crmSynced = lead.crmStatus === 'synced';
-                        const crmReady = lead.crmStatus === 'ready-to-sync';
                         return (
                           <div
                             key={lead.id}
@@ -2035,11 +1958,11 @@ PITCH:
                               </span>
                               <span style={{
                                 fontSize: 10.5, fontWeight: 600, padding: '2px 7px', borderRadius: 20,
-                                color: crmSynced ? '#16c784' : crmReady ? '#2f6df6' : '#4a5c6e',
-                                background: crmSynced ? '#16c78418' : crmReady ? '#2f6df618' : 'transparent',
-                                border: `1px solid ${crmSynced ? '#16c78430' : crmReady ? '#2f6df630' : '#1b2b45'}`,
+                                color: crmStatusTone(lead.crmStatus) === 'green' ? '#16c784' : crmStatusTone(lead.crmStatus) === 'blue' ? '#2f6df6' : crmStatusTone(lead.crmStatus) === 'red' ? '#ff9ca3' : '#f5b44b',
+                                background: crmStatusTone(lead.crmStatus) === 'green' ? '#16c78418' : crmStatusTone(lead.crmStatus) === 'blue' ? '#2f6df618' : crmStatusTone(lead.crmStatus) === 'red' ? '#ff9ca318' : '#f5b44b18',
+                                border: `1px solid ${crmStatusTone(lead.crmStatus) === 'green' ? '#16c78430' : crmStatusTone(lead.crmStatus) === 'blue' ? '#2f6df630' : crmStatusTone(lead.crmStatus) === 'red' ? '#ff9ca330' : '#7a5319'}`,
                               }}>
-                                {crmSynced ? '✓ Synced' : crmReady ? 'CRM ready' : 'Not synced'}
+                                {crmStatusLabel(lead.crmStatus)}
                               </span>
                             </div>
 
@@ -2159,6 +2082,7 @@ PITCH:
                         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                           <span style={pill(selectedLead.redditIntent.matchScore >= 60 ? 'green' : selectedLead.redditIntent.matchScore >= 40 ? 'amber' : 'neutral')}>match {selectedLead.redditIntent.matchScore}</span>
                           <span style={pill('blue')}>intent {selectedLead.redditIntent.intentScore}</span>
+                          {selectedLead.redditIntent.entityConfidence != null ? <span style={pill('neutral')}>entity {selectedLead.redditIntent.entityConfidence}</span> : null}
                         </div>
                       </div>
                       <div style={{ fontSize: 12.5, color: '#efe9ff', fontWeight: 600, lineHeight: 1.5 }}>{selectedLead.redditIntent.title}</div>
@@ -2171,6 +2095,11 @@ PITCH:
                         {selectedLead.redditIntent.matchedReasons.slice(0, 3).map((reason) => <span key={reason} style={pill('neutral')}>{reason}</span>)}
                         <a href={selectedLead.redditIntent.permalink} target="_blank" rel="noreferrer" style={linkButton}>Open Reddit Post ↗</a>
                       </div>
+                      {selectedLead.redditIntent.entityEvidence?.length ? (
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+                          {selectedLead.redditIntent.entityEvidence.slice(0, 3).map((evidence) => <span key={evidence} style={pill('neutral')}>{evidence}</span>)}
+                        </div>
+                      ) : null}
                     </div>
                   ) : null}
 
@@ -2178,13 +2107,21 @@ PITCH:
                     <div style={{ background: '#102019', border: '1px solid #274a3a', borderRadius: 10, padding: '12px 16px' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'center', marginBottom: 8 }}>
                         <div style={{ fontSize: 10, letterSpacing: 1.3, color: '#7ce0a8', textTransform: 'uppercase', fontWeight: 700 }}>Cross-Source Intel</div>
-                        <span style={pill(selectedLead.crossSourceIntel.matchScore >= 80 ? 'green' : selectedLead.crossSourceIntel.matchScore >= 50 ? 'amber' : 'neutral')}>
-                          match {selectedLead.crossSourceIntel.matchScore}
-                        </span>
+                        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                          <span style={pill(selectedLead.crossSourceIntel.matchScore >= 80 ? 'green' : selectedLead.crossSourceIntel.matchScore >= 50 ? 'amber' : 'neutral')}>
+                            match {selectedLead.crossSourceIntel.matchScore}
+                          </span>
+                          {selectedLead.crossSourceIntel.entityConfidence != null ? <span style={pill('neutral')}>entity {selectedLead.crossSourceIntel.entityConfidence}</span> : null}
+                        </div>
                       </div>
                       <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 8 }}>
                         {selectedLead.crossSourceIntel.matchedReasons.slice(0, 5).map((reason) => <span key={reason} style={pill('neutral')}>{reason}</span>)}
                       </div>
+                      {selectedLead.crossSourceIntel.entityEvidence?.length ? (
+                        <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 8 }}>
+                          {selectedLead.crossSourceIntel.entityEvidence.slice(0, 3).map((evidence) => <span key={evidence} style={pill('neutral')}>{evidence}</span>)}
+                        </div>
+                      ) : null}
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                         {selectedLead.quoraIntent ? <a href={selectedLead.quoraIntent.url} target="_blank" rel="noreferrer" style={linkButton}>Quora ↗</a> : null}
                         {selectedLead.crossSourceIntel.marketplace ? <a href={selectedLead.crossSourceIntel.marketplace.url} target="_blank" rel="noreferrer" style={linkButton}>{selectedLead.crossSourceIntel.marketplace.platform} ↗</a> : null}
@@ -2486,8 +2423,8 @@ PITCH:
                       {/* Overall status row */}
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '7px 10px', background: '#070e1b', borderRadius: 7, border: '1px solid #111d2e' }}>
                         <span style={{ fontSize: 12, color: '#6f84a3' }}>Status</span>
-                        <span style={pill(selectedLead.crmStatus === 'synced' ? 'green' : selectedLead.crmStatus === 'ready-to-sync' ? 'blue' : 'neutral')}>
-                          {selectedLead.crmStatus === 'synced' ? '✓ Synced' : selectedLead.crmStatus === 'ready-to-sync' ? 'CRM ready' : 'Not sent'}
+                        <span style={pill(crmStatusTone(selectedLead.crmStatus))}>
+                          {crmStatusLabel(selectedLead.crmStatus)}
                         </span>
                       </div>
                       {/* Contact ID row */}
@@ -2529,6 +2466,8 @@ PITCH:
                       {aiBusy ? 'Generating…' : '⚡ Generate Script + Pitch'}
                     </button>
                     <button onClick={() => markContacted(selectedLead)} style={secondaryButton}>Mark Contacted</button>
+                    {selectedLead.crmStatus !== 'synced' && selectedLead.crmStatus !== 'approved-to-sync' && selectedLead.crmStatus !== 'ready-to-sync' ? <button onClick={() => approveLeadForCrm(selectedLead)} style={secondaryButton}>Approve for CRM</button> : null}
+                    {selectedLead.crmStatus !== 'synced' && selectedLead.crmStatus !== 'rejected' ? <button onClick={() => rejectLeadForCrm(selectedLead)} style={{ ...secondaryButton, color: '#ff9ca3', borderColor: '#7b3539' }}>Reject</button> : null}
                     {selectedLead.crmStatus !== 'synced' ? <button onClick={() => markSyncedToCrm(selectedLead)} style={secondaryButton}>Sync to CRM</button> : null}
                     {!selectedLead.socialsScraped && selectedLead.website !== 'Not listed' ? <button onClick={() => scrapeSocials(selectedLead)} style={secondaryButton}>Find Socials</button> : null}
                     <a href={selectedLead.apolloSearch} target="_blank" rel="noreferrer" style={linkButton}>Apollo ↗</a>
@@ -2701,18 +2640,12 @@ PITCH:
             <div style={{ background: '#0b1422', border: '1px solid #1a2b40', borderRadius: 11, overflow: 'hidden' }}>
               <div style={{ padding: '12px 16px', borderBottom: '1px solid #111d2e' }}>
                 <div style={{ fontSize: 13, fontWeight: 600, color: '#c8d8ee' }}>AI Configuration</div>
-                <div style={{ fontSize: 12, color: '#2f3c50', marginTop: 3 }}>Anthropic API key used as browser fallback when the backend is unavailable. Stored in localStorage only — never sent to any server.</div>
+                <div style={{ fontSize: 12, color: '#2f3c50', marginTop: 3 }}>AI features now run server-side only. Keep ANTHROPIC_API_KEY in Railway or your backend environment, not in the browser.</div>
               </div>
               <div style={{ padding: '14px 16px' }}>
-                <div style={{ fontSize: 10, letterSpacing: 1.2, color: '#2f3c50', textTransform: 'uppercase', fontWeight: 600, marginBottom: 8 }}>Anthropic API Key</div>
-                <input
-                  value={apiKey}
-                  onChange={(e) => setApiKey(e.target.value)}
-                  placeholder="sk-ant-..."
-                  style={{ ...inputStyle, width: '100%', background: '#070e1b', border: '1px solid #1a2b40', fontSize: 13, padding: '9px 12px' }}
-                />
-                <div style={{ marginTop: 8, fontSize: 11, color: '#1e2d3f' }}>
-                  {apiKey ? '● Key entered — AI features active in fallback mode' : '● No key set — AI features require the backend or a key here'}
+                <div style={{ fontSize: 10, letterSpacing: 1.2, color: '#2f3c50', textTransform: 'uppercase', fontWeight: 600, marginBottom: 8 }}>Recommended Setup</div>
+                <div style={{ fontSize: 12, color: '#6a8aaa', lineHeight: 1.7, background: '#070e1b', border: '1px solid #1a2b40', borderRadius: 8, padding: '11px 12px' }}>
+                  Add <code style={{ color: '#c8d8ee' }}>ANTHROPIC_API_KEY</code> to the backend environment and verify the backend health card shows Anthropic as configured.
                 </div>
               </div>
             </div>

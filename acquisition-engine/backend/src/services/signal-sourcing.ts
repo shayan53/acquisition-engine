@@ -1,4 +1,5 @@
 import { buildDedupeKey } from './dedupe.js';
+import { isChainOrFranchise } from './search-discovery.js';
 import type { DiscoveredBusiness, SearchInput } from './search-discovery.js';
 import type { WebsiteAuditSnapshot } from './website-audit.js';
 import { generateWebsiteAudit } from './website-audit.js';
@@ -37,6 +38,8 @@ export type SignalScanPreview = {
   fitScore: number;
   contactScore: number;
   timingScore: number;
+  independentBusinessScore: number;
+  independentBusinessReasons: string[];
   matchedReasons: string[];
   suppressionReasons: string[];
   sourceSignals: SignalSourceEvidence[];
@@ -59,6 +62,53 @@ function bounded(value: number, min = 0, max = 100) {
 function hasTargetRevenue(item: DiscoveredBusiness) {
   const revenue = String(item.revenue || '');
   return Boolean(revenue && (revenue.includes('500K') || revenue.includes('1M') || revenue.includes('3M') || revenue.includes('7M') || revenue.includes('10M')));
+}
+
+function scoreIndependentBusiness(item: DiscoveredBusiness) {
+  const reasons: string[] = [];
+  let score = 52;
+  const company = String(item.company || '');
+  const lowerName = company.toLowerCase();
+  const ownerTitle = String(item.ownerTitle || '').toLowerCase();
+  const website = String(item.website || '');
+  const reviews = Number(item.reviews || 0);
+
+  if (isChainOrFranchise(company, reviews)) {
+    return {
+      score: 6,
+      reasons: ['chain/franchise pattern detected'],
+    };
+  }
+
+  if (ownerTitle.includes('owner') || ownerTitle.includes('founder')) {
+    score += 18;
+    reasons.push('owner/founder title present');
+  }
+  if (item.ownerEmail) {
+    score += 10;
+    reasons.push('direct owner email present');
+  }
+  if (website && !/franchise|locations|store-locator|careers|investor/i.test(website)) {
+    score += 8;
+    reasons.push('website looks local/operator-led');
+  }
+  if (reviews > 0 && reviews <= 450) {
+    score += 8;
+    reasons.push('review volume fits SMB profile');
+  }
+  if (/\b(llc|co|cafe|kitchen|studio|barbershop|salon|grill|bistro|mediterranean|bakery|auto|repair|dental|hvac)\b/i.test(lowerName)) {
+    score += 6;
+    reasons.push('local-business naming pattern');
+  }
+  if (/\bgroup\b|\bholdings\b|\bcorporate\b|\bglobal\b|\binc\b/i.test(lowerName)) {
+    score -= 14;
+    reasons.push('brand/corporate naming pattern');
+  }
+
+  return {
+    score: bounded(score),
+    reasons: reasons.length ? reasons : ['no independent-business proof found yet'],
+  };
 }
 
 function buildReviewSignals(item: DiscoveredBusiness) {
@@ -121,6 +171,7 @@ function scoreCandidate(
     ...buildContactSignals(item),
     ...(filters.includeReviewSignals === false ? [] : buildReviewSignals(item)),
   ];
+  const independentBusiness = scoreIndependentBusiness(item);
 
   const rating = Number(item.rating || 0);
   const reviews = Number(item.reviews || 0);
@@ -135,6 +186,9 @@ function scoreCandidate(
   }
   if ((filters.excludeExistingQueue ?? true) && existingLeadPresent) {
     suppressionReasons.push('already in acquisition queue');
+  }
+  if (independentBusiness.score < 55) {
+    suppressionReasons.push('independent-business confidence too low');
   }
   if (reviews < Number(filters.minReviews ?? 50)) {
     suppressionReasons.push('review volume below threshold');
@@ -173,7 +227,8 @@ function scoreCandidate(
     (String(filters.industry || '').trim() ? 35 : 0)
     + (String(filters.location || '').trim() ? 25 : 0)
     + (hasTargetRevenue(item) ? 20 : 8)
-    + (item.ownerTitle?.toLowerCase().includes('owner') ? 20 : 10),
+    + (item.ownerTitle?.toLowerCase().includes('owner') ? 20 : 10)
+    + Math.round(independentBusiness.score * 0.18),
   );
 
   const contactScore = bounded(
@@ -198,6 +253,9 @@ function scoreCandidate(
   } else {
     matchedReasons.push(`opportunity score ${opportunityScore}`);
   }
+  if (independentBusiness.score >= 75) {
+    matchedReasons.push(`independent confidence ${independentBusiness.score}`);
+  }
 
   return {
     opportunityScore,
@@ -205,6 +263,8 @@ function scoreCandidate(
     fitScore,
     contactScore,
     timingScore,
+    independentBusinessScore: independentBusiness.score,
+    independentBusinessReasons: independentBusiness.reasons,
     matchedReasons,
     suppressionReasons,
     sourceSignals,

@@ -11,6 +11,10 @@ import { generateSocialSignals } from '../services/social-signals.js';
 import { generateWebsiteAudit } from '../services/website-audit.js';
 import { getCrmSyncDiagnostics, syncLeadToCrm } from '../services/crm-sync.js';
 
+function preserveCrmStatus(record: Record<string, unknown>) {
+  return String(record.crmStatus || 'review-needed');
+}
+
 function buildPrepPrompt(lead: Record<string, unknown>) {
   return `You are Shayan Alimohammadi of Clarity Capital Consulting.
 
@@ -172,7 +176,7 @@ export async function leadRoutes(app: FastifyInstance) {
       callScript: parsed.callScript,
       pitch: parsed.pitch,
       prepStatus: 'generated',
-      crmStatus: String((lead as Record<string, unknown>).crmStatus || 'not-sent') === 'not-sent' ? 'ready-to-sync' : (lead as Record<string, unknown>).crmStatus,
+      crmStatus: preserveCrmStatus(lead as Record<string, unknown>),
       updatedAt: now,
       activityLog: [
         {
@@ -224,7 +228,7 @@ export async function leadRoutes(app: FastifyInstance) {
       websiteAudit,
       websiteAuditScore: websiteAudit.score,
       websiteAuditGeneratedAt: websiteAudit.generatedAt,
-      crmStatus: String(record.crmStatus || 'not-sent') === 'not-sent' ? 'ready-to-sync' : record.crmStatus,
+      crmStatus: preserveCrmStatus(record),
       updatedAt: now,
       activityLog: [
         {
@@ -266,7 +270,7 @@ export async function leadRoutes(app: FastifyInstance) {
       ...record,
       ...result,
       outreachAngle: result.primaryProfitLeak?.outreachAngle || record.outreachAngle,
-      crmStatus: String(record.crmStatus || 'not-sent') === 'not-sent' ? 'ready-to-sync' : record.crmStatus,
+      crmStatus: preserveCrmStatus(record),
       updatedAt: now,
       activityLog: [
         {
@@ -350,7 +354,7 @@ export async function leadRoutes(app: FastifyInstance) {
       ...record,
       ...result,
       outreachAngle: result.selectedSequenceAngle?.oneLine || record.outreachAngle,
-      crmStatus: String(record.crmStatus || 'not-sent') === 'not-sent' ? 'ready-to-sync' : record.crmStatus,
+      crmStatus: preserveCrmStatus(record),
       updatedAt: now,
       activityLog: [
         {
@@ -422,7 +426,7 @@ export async function leadRoutes(app: FastifyInstance) {
     const updatedLead = await updateLead(params.id, {
       ...record,
       businessResearchBrief,
-      crmStatus: String(record.crmStatus || 'not-sent') === 'not-sent' ? 'ready-to-sync' : record.crmStatus,
+      crmStatus: preserveCrmStatus(record),
       updatedAt: now,
       activityLog: [
         {
@@ -450,6 +454,13 @@ export async function leadRoutes(app: FastifyInstance) {
     if (!lead) {
       return reply.status(404).send({ error: 'Lead not found' });
     }
+    const record = lead as Record<string, unknown>;
+    const crmStatus = String(record.crmStatus || 'review-needed');
+    if (!['approved-to-sync', 'ready-to-sync', 'synced'].includes(crmStatus)) {
+      return reply.status(400).send({
+        error: 'Lead must be approved in the review queue before CRM sync.',
+      });
+    }
 
     let result;
     try {
@@ -464,7 +475,6 @@ export async function leadRoutes(app: FastifyInstance) {
       });
     }
     const now = new Date().toISOString();
-    const record = lead as Record<string, unknown>;
     const existingActivity = Array.isArray(record.activityLog)
       ? (record.activityLog as Array<Record<string, unknown>>)
       : [];

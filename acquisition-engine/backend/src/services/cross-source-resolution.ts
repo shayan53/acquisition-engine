@@ -18,6 +18,8 @@ export type CrossSourceResolvedLead = {
   revenue?: string;
   ownerEmail?: string;
   matchScore: number;
+  entityConfidence: number;
+  entityEvidence: string[];
   matchedReasons: string[];
   redditIntent?: RedditIntentCandidate;
   quoraIntent?: QuoraIntentCandidate;
@@ -58,9 +60,11 @@ function scoreBusinessMatch(company: string, business: DiscoveredBusiness, locat
   }
   if (business.website) {
     score += 6;
+    reasons.push('website present');
   }
   if (business.ownerEmail || business.phone) {
     score += 8;
+    reasons.push('contact path present');
   }
   return { score, reasons };
 }
@@ -98,6 +102,8 @@ export function resolveCrossSourceLeads(input: {
       revenue: business.revenue,
       ownerEmail: business.ownerEmail,
       matchScore: 0,
+      entityConfidence: 0,
+      entityEvidence: [],
       matchedReasons: [],
     });
   }
@@ -130,6 +136,8 @@ export function resolveCrossSourceLeads(input: {
       if (current) {
         attachIntent(candidate, current);
         current.matchScore += bestScore;
+        current.entityConfidence = Math.max(current.entityConfidence, Math.max(0, Math.min(bestScore, 100)));
+        current.entityEvidence = Array.from(new Set([...current.entityEvidence, ...bestReasons, `${candidate.source} intent resolved`]));
         current.matchedReasons = Array.from(new Set([...current.matchedReasons, ...bestReasons, `${candidate.source} intent matched`]));
       }
     }
@@ -141,6 +149,8 @@ export function resolveCrossSourceLeads(input: {
     if (current) {
       current.marketplace = marketplace;
       current.matchScore += marketplace.deliverySignalScore;
+      current.entityConfidence = Math.max(current.entityConfidence, Math.max(0, Math.min(marketplace.deliverySignalScore, 100)));
+      current.entityEvidence = Array.from(new Set([...current.entityEvidence, 'marketplace listing matched']));
       current.matchedReasons = Array.from(new Set([...current.matchedReasons, ...marketplace.matchedSignals, `${marketplace.platform} matched`]));
     }
   }
@@ -151,6 +161,8 @@ export function resolveCrossSourceLeads(input: {
     if (current) {
       current.socialDiscovery = social;
       current.matchScore += social.discoveryScore;
+      current.entityConfidence = Math.max(current.entityConfidence, Math.max(0, Math.min(social.discoveryScore, 100)));
+      current.entityEvidence = Array.from(new Set([...current.entityEvidence, 'social profile matched']));
       current.matchedReasons = Array.from(new Set([...current.matchedReasons, ...social.matchedSignals, `${social.platform} profile matched`]));
     }
   }

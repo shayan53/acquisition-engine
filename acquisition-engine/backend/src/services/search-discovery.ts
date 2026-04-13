@@ -52,8 +52,15 @@ const CHAIN_REVIEW_THRESHOLD = 800;
 export function isChainOrFranchise(name: string, reviews = 0): boolean {
   const lower = name.toLowerCase();
   if (reviews > CHAIN_REVIEW_THRESHOLD) return true;
+  if (/\b(franchise|locations?|nationwide|national|corporate)\b/i.test(lower)) return true;
   if (/[#]\s*\d{3,}/.test(lower) || /\bstore\s+\d+\b/.test(lower)) return true;
+  if (/\b(inside|at)\s+(target|walmart|kohl'?s|macy'?s|jcpenney|penney'?s)\b/i.test(lower)) return true;
+  if (/\bmall\b/i.test(lower) && /\b(sephora|ulta|zara|h&m|uniqlo|foot locker)\b/i.test(lower)) return true;
   return CHAIN_BLOCKLIST.some(chain => lower.includes(chain));
+}
+
+export function keepIndependentBusinesses<T extends { company: string; reviews?: number }>(items: T[]) {
+  return items.filter((item) => !isChainOrFranchise(String(item.company || ''), Number(item.reviews || 0)));
 }
 
 export type DiscoveredBusiness = {
@@ -163,10 +170,9 @@ Respond with ONLY a valid JSON array, no explanation, no markdown, no code fence
   }
 
   const parsed = JSON.parse(match[0]) as DiscoveredBusiness[];
-  return parsed
+  return keepIndependentBusinesses(parsed
     .map((item) => normalizeBusiness(item, 'anthropic', input.location))
-    .filter((b) => b && !isChainOrFranchise(b.company, b.reviews ?? 0))
-    .filter(Boolean) as DiscoveredBusiness[];
+    .filter(Boolean) as DiscoveredBusiness[]);
 }
 
 async function discoverWithGooglePlaces(input: SearchInput) {
@@ -190,7 +196,7 @@ async function discoverWithGooglePlaces(input: SearchInput) {
   }
 
   const results = Array.isArray(data.results) ? data.results : [];
-  return results
+  return keepIndependentBusinesses(results
     .filter((place: Record<string, unknown>) => {
       const name = String(place.name || '');
       const reviews = place.user_ratings_total == null ? 0 : Number(place.user_ratings_total);
@@ -213,7 +219,7 @@ async function discoverWithGooglePlaces(input: SearchInput) {
         input.location,
       ),
     )
-    .filter(Boolean) as DiscoveredBusiness[];
+    .filter(Boolean) as DiscoveredBusiness[]);
 }
 
 async function discoverWithSerpApi(input: SearchInput) {
@@ -238,7 +244,7 @@ async function discoverWithSerpApi(input: SearchInput) {
   }
 
   const results = Array.isArray(data.local_results) ? data.local_results : [];
-  return results
+  return keepIndependentBusinesses(results
     .filter((place: Record<string, unknown>) => {
       const name = String(place.title || '');
       const reviews = place.reviews == null ? 0 : Number(place.reviews);
@@ -261,7 +267,7 @@ async function discoverWithSerpApi(input: SearchInput) {
         input.location,
       ),
     )
-    .filter(Boolean) as DiscoveredBusiness[];
+    .filter(Boolean) as DiscoveredBusiness[]);
 }
 
 export async function discoverBusinesses(input: SearchInput) {

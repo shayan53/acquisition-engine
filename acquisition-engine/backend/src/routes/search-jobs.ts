@@ -5,7 +5,7 @@ import { createSearchJob, listSearchJobs, updateSearchJob } from '../repositorie
 import { createSearchRun, listSearchRuns, updateSearchRun } from '../repositories/search-run-repository.js';
 import { bulkUpsertLeads, listLeads } from '../repositories/lead-repository.js';
 import { buildDedupeKey } from '../services/dedupe.js';
-import { discoverBusinesses, getActiveSearchProvider } from '../services/search-discovery.js';
+import { discoverBusinesses, getActiveSearchProvider, isChainOrFranchise, keepIndependentBusinesses } from '../services/search-discovery.js';
 import { resolveCrossSourceLeads } from '../services/cross-source-resolution.js';
 import { resolveIntentMatches } from '../services/intent-resolution.js';
 import { discoverMarketplaceBusinesses } from '../services/marketplace-source.js';
@@ -89,7 +89,7 @@ export async function searchJobRoutes(app: FastifyInstance) {
     });
     try {
       await updateSearchRun(runId, { status: 'started' });
-      const discovered = await discoverBusinesses(body);
+      const discovered = keepIndependentBusinesses(await discoverBusinesses(body));
       const existing = await listLeads();
       const byDedupeKey = new Map(
         existing.map((lead) => {
@@ -136,7 +136,7 @@ export async function searchJobRoutes(app: FastifyInstance) {
           socialsScraped: Boolean(existingLead?.socialsScraped || false),
           enrichmentStatus: existingLead?.enrichmentStatus || (website !== 'Not listed' ? 'partial' : 'pending'),
           prepStatus: existingLead?.prepStatus || 'ready',
-          crmStatus: existingLead?.crmStatus || 'ready-to-sync',
+          crmStatus: existingLead?.crmStatus || 'review-needed',
           prepSummary: String(existingLead?.prepSummary || prep.prepSummary),
           outreachAngle: String(existingLead?.outreachAngle || prep.outreachAngle),
           createdAt: String(existingLead?.createdAt || now),
@@ -219,7 +219,7 @@ export async function searchJobRoutes(app: FastifyInstance) {
 
     try {
       await updateSearchRun(runId, { status: 'started' });
-      const discovered = await discoverBusinesses(body);
+      const discovered = keepIndependentBusinesses(await discoverBusinesses(body));
       const existing = (await listLeads()) as Array<Record<string, unknown>>;
       const scan = await runSignalScan(discovered, existing, body);
       const now = new Date().toISOString();
@@ -263,7 +263,7 @@ export async function searchJobRoutes(app: FastifyInstance) {
           socialsScraped: Boolean(existingLead?.socialsScraped || false),
           enrichmentStatus: existingLead?.enrichmentStatus || (website !== 'Not listed' ? 'partial' : 'pending'),
           prepStatus: existingLead?.prepStatus || 'ready',
-          crmStatus: existingLead?.crmStatus || 'ready-to-sync',
+          crmStatus: existingLead?.crmStatus || 'review-needed',
           prepSummary: String(existingLead?.prepSummary || prep.prepSummary),
           outreachAngle: String(existingLead?.outreachAngle || prep.outreachAngle),
           websiteAudit: item.websiteAudit,
@@ -361,7 +361,8 @@ export async function searchJobRoutes(app: FastifyInstance) {
         discoverBusinesses(body),
         listLeads(),
       ]);
-      const matches = resolveIntentMatches(redditCandidates, discoveredBusinesses, body);
+      const matches = resolveIntentMatches(redditCandidates, keepIndependentBusinesses(discoveredBusinesses), body)
+        .filter((match) => !isChainOrFranchise(match.company, Number(match.reviews || 0)));
       const existingByKey = new Map(
         (existingLeads as Array<Record<string, unknown>>).map((lead) => [buildDedupeKey(String(lead.company || ''), String(lead.address || '')), lead]),
       );
@@ -400,7 +401,7 @@ export async function searchJobRoutes(app: FastifyInstance) {
           socialsScraped: Boolean(existingLead?.socialsScraped || false),
           enrichmentStatus: existingLead?.enrichmentStatus || (match.website ? 'partial' : 'pending'),
           prepStatus: existingLead?.prepStatus || 'ready',
-          crmStatus: existingLead?.crmStatus || 'ready-to-sync',
+          crmStatus: existingLead?.crmStatus || 'review-needed',
           prepSummary: String(existingLead?.prepSummary || prep.prepSummary),
           outreachAngle: String(existingLead?.outreachAngle || `Lead with the real-time pain surfaced on Reddit, then narrow into whether ${match.company} is seeing the same issue inside the business.`),
           redditIntent: {
@@ -413,6 +414,8 @@ export async function searchJobRoutes(app: FastifyInstance) {
             intentScore: match.candidate.intentScore,
             intentConfidence: match.candidate.confidence,
             matchScore: match.matchScore,
+            entityConfidence: match.entityConfidence,
+            entityEvidence: match.entityEvidence,
             matchedReasons: match.matchedReasons,
             createdAt: match.candidate.createdAt,
           },
@@ -525,14 +528,14 @@ export async function searchJobRoutes(app: FastifyInstance) {
       ]);
 
       const resolved = resolveCrossSourceLeads({
-        businesses,
+        businesses: keepIndependentBusinesses(businesses),
         redditCandidates,
         quoraCandidates,
         marketplaceCandidates,
         socialCandidates,
         location: body.location,
         leadCount: body.leadCount,
-      });
+      }).filter((match) => !isChainOrFranchise(match.company, Number(match.reviews || 0)));
 
       const existingByKey = new Map(
         (existingLeads as Array<Record<string, unknown>>).map((lead) => [buildDedupeKey(String(lead.company || ''), String(lead.address || '')), lead]),
@@ -571,13 +574,15 @@ export async function searchJobRoutes(app: FastifyInstance) {
           socialsScraped: Boolean(existingLead?.socialsScraped || match.socialDiscovery),
           enrichmentStatus: existingLead?.enrichmentStatus || (match.website ? 'partial' : 'pending'),
           prepStatus: existingLead?.prepStatus || 'ready',
-          crmStatus: existingLead?.crmStatus || 'ready-to-sync',
+          crmStatus: existingLead?.crmStatus || 'review-needed',
           prepSummary: String(existingLead?.prepSummary || prep.prepSummary),
           outreachAngle: String(existingLead?.outreachAngle || `Lead with the strongest live pain signal, then narrow into whether ${match.company} is feeling the same pressure inside the business.`),
           redditIntent: match.redditIntent,
           quoraIntent: match.quoraIntent,
           crossSourceIntel: {
             matchScore: match.matchScore,
+            entityConfidence: match.entityConfidence,
+            entityEvidence: match.entityEvidence,
             matchedReasons: match.matchedReasons,
             marketplace: match.marketplace || null,
             socialDiscovery: match.socialDiscovery || null,
