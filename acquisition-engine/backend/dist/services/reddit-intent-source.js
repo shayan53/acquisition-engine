@@ -17,16 +17,37 @@ function painKeywords(industry) {
     }
     return generic;
 }
+function industrySubreddits(industry) {
+    const lower = industry.toLowerCase();
+    if (lower.includes('restaurant') || lower.includes('food') || lower.includes('cafe') || lower.includes('bar')) {
+        return ['r/KitchenConfidential', 'r/restaurantowners', 'r/smallbusiness'];
+    }
+    if (lower.includes('hvac') || lower.includes('plumb') || lower.includes('electri') || lower.includes('contractor')) {
+        return ['r/HVAC', 'r/Plumbing', 'r/ContractorTalk', 'r/smallbusiness'];
+    }
+    if (lower.includes('dental') || lower.includes('medical') || lower.includes('clinic')) {
+        return ['r/Dentistry', 'r/medicine', 'r/smallbusiness'];
+    }
+    if (lower.includes('salon') || lower.includes('spa') || lower.includes('barber') || lower.includes('beauty')) {
+        return ['r/hairstylist', 'r/smallbusiness'];
+    }
+    if (lower.includes('auto') || lower.includes('car') || lower.includes('mechanic')) {
+        return ['r/MechanicAdvice', 'r/AutoMechanic', 'r/smallbusiness'];
+    }
+    return ['r/smallbusiness', 'r/Entrepreneur', 'r/startups'];
+}
 function buildQueries(input) {
-    const core = input.businessName?.trim()
-        ? [`"${input.businessName.trim()}" ${input.location}`]
-        : [
-            `${input.industry} ${input.location} profit`,
-            `${input.industry} ${input.location} struggling`,
-            `${input.industry} ${input.location} costs`,
-            `${input.industry} ${input.location} bookings`,
-        ];
-    return core.slice(0, 4);
+    if (input.businessName?.trim()) {
+        return [`"${input.businessName.trim()}" ${input.location}`];
+    }
+    const subreddits = industrySubreddits(input.industry);
+    // Mix subreddit-targeted searches with general pain queries for broader coverage
+    return [
+        `subreddit:${subreddits[0].replace('r/', '')} ${input.industry} profit margin`,
+        `subreddit:${subreddits[1]?.replace('r/', '') || 'smallbusiness'} ${input.industry} struggling`,
+        `${input.industry} owner profit ${input.location}`,
+        `${input.industry} business costs struggling`,
+    ].slice(0, 4);
 }
 function extractPainSignals(text, industry) {
     const lower = text.toLowerCase();
@@ -72,7 +93,7 @@ function parseRedditListing(payload, industry) {
             confidence: scored.confidence,
         };
     })
-        .filter((item) => item.title && item.intentScore >= 40);
+        .filter((item) => item.title && item.intentScore >= 20);
 }
 async function fetchRedditQuery(query, industry) {
     const url = new URL('https://www.reddit.com/search.json');

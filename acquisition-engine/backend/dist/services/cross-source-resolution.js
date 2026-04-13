@@ -80,7 +80,7 @@ export function resolveCrossSourceLeads(input) {
                 bestReasons = scored.reasons;
             }
         }
-        if (bestKey && bestScore >= 58) {
+        if (bestKey && bestScore >= 30) {
             const current = byBusinessKey.get(bestKey);
             if (current) {
                 attachIntent(candidate, current);
@@ -107,8 +107,10 @@ export function resolveCrossSourceLeads(input) {
             current.matchedReasons = Array.from(new Set([...current.matchedReasons, ...social.matchedSignals, `${social.platform} profile matched`]));
         }
     }
+    // Return all discovered businesses, sorted so cross-source matched ones appear first.
+    // Businesses with no secondary source match still get included — they were qualified by
+    // the main search provider and are valid leads, just without extra intel attached.
     return Array.from(byBusinessKey.values())
-        .filter((item) => item.redditIntent || item.quoraIntent || item.marketplace || item.socialDiscovery)
         .sort((a, b) => b.matchScore - a.matchScore)
         .slice(0, input.leadCount);
 }
